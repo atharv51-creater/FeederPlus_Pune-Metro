@@ -1,0 +1,211 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Dict
+
+from app.data.pune_metro import STATIONS
+from app.models import (
+    AnalyzeFrameResponse,
+    DispatchRecommendation,
+    ForecastWindow,
+    MultilingualAlert,
+    PerceptionResult,
+)
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def get_cached_analysis_fallback(station_id: str, scenario: str = "office_rush") -> AnalyzeFrameResponse:
+    """Return a deterministic, realistic Pune Metro surge analysis when offline or without API key."""
+    station = STATIONS.get(station_id, STATIONS["hinjawadi-phase-2"])
+    sid = station["id"]
+    name = station["short_name"]
+    line_id = station["line_id"]
+    bus_route = station["feeder_bus"]["route"]
+
+    if sid == "balewadi" or scenario == "balewadi_hold":
+        perception = PerceptionResult(
+            estimated_exit_count=164,
+            density_level="high",
+            context_tags=["Peak office rush", "Heavy coach load", "Baner corridor"],
+            weather_or_condition="Light drizzle · Evening peak",
+            confidence=0.94,
+            visual_summary="Dense standing crowd near doors A2–B4 preparing to disembark at Balewadi exit gate.",
+        )
+        forecast = ForecastWindow(
+            window_minutes=15,
+            next_train_eta_min=5,
+            predicted_exiting_passengers=172,
+            feeder_capacity_gap=48,
+            surge_level="high",
+            top_corridors=["Baner", "Balewadi", "Wakad"],
+        )
+        rec = DispatchRecommendation(
+            id=f"rec-{sid}-hold-214",
+            station_id=sid,
+            station_name=station["name"],
+            line_id=line_id,
+            severity="high",
+            title=f"Hold {bus_route} at {name} for 3 min",
+            rationale="172 riders projected off incoming Pink Line train; holding departure prevents a 14-min wait gap.",
+            action_type="hold_bus",
+            bus_route=bus_route,
+            hold_minutes=3,
+            extra_autos=2,
+            synced_badge_text=f"Synced · {bus_route.replace('PMPML ', 'Bus ')} Held",
+            estimated_exits=172,
+            next_train_eta_min=5,
+            context_tags=perception.context_tags,
+            status="pending",
+            source="simulated",
+            driver_alerts=MultilingualAlert(
+                en="Balewadi Exit · High demand in 5 min · Shared rides to Baner",
+                hi="बालेवाड़ी एग्ज़िट · 5 मिनट में ज़्यादा भीड़ · बानेर के लिए शेयर ऑटो",
+                mr="बालेवाडी बाहेर पडण्याचे गेट · ५ मिनिटांत जास्त गर्दी · बाणेरकडे शेअर रिक्षा",
+            ),
+            created_at=_now_iso(),
+        )
+        return AnalyzeFrameResponse(
+            station_id=sid,
+            perception=perception,
+            forecast=forecast,
+            recommendation=rec,
+            is_fallback=True,
+            used_fallback=True,
+            model_used="cached-fallback",
+        )
+
+    if sid == "hinjawadi-phase-2" or scenario == "hinjawadi_surge":
+        perception = PerceptionResult(
+            estimated_exit_count=218,
+            density_level="high",
+            context_tags=["IT Park shift change", "Coach 3–4 full", "Light rain"],
+            weather_or_condition="Monsoon drizzle · 18:05 IT shift exit",
+            confidence=0.96,
+            visual_summary="High-density commuter wave queued at Hinjawadi Phase 2 concourse and north escalator.",
+        )
+        forecast = ForecastWindow(
+            window_minutes=15,
+            next_train_eta_min=4,
+            predicted_exiting_passengers=225,
+            feeder_capacity_gap=74,
+            surge_level="high",
+            top_corridors=["Hinjawadi Ph 3", "Wakad", "Baner"],
+        )
+        rec = DispatchRecommendation(
+            id=f"rec-{sid}-surge-e12",
+            station_id=sid,
+            station_name=station["name"],
+            line_id=line_id,
+            severity="high",
+            title="Dispatch 1 extra feeder to Hinjawadi Phase 2",
+            rationale="225 riders arriving in 4 min; PMPML E-12 capacity exceeded by 74 riders under light rain.",
+            action_type="dispatch_extra_feeder",
+            bus_route=bus_route,
+            hold_minutes=3,
+            extra_autos=4,
+            synced_badge_text="Synced · Extra Feeder + E-12 Held",
+            estimated_exits=225,
+            next_train_eta_min=4,
+            context_tags=perception.context_tags,
+            status="pending",
+            source="simulated",
+            driver_alerts=MultilingualAlert(
+                en="Hinjawadi Ph 2 Exit · High demand in 4 min · Shared rides to Hinjawadi Ph 3 & Wakad",
+                hi="हिंजवडी फेज़ 2 एग्ज़िट · 4 मिनट में तेज़ भीड़ · फेज़ 3 और वाकड के लिए शेयर ऑटो",
+                mr="हिंजवडी फेज २ गेट · ४ मिनिटांत जास्त गर्दी · फेज ३ आणि वाकडकडे शेअर रिक्षा",
+            ),
+            created_at=_now_iso(),
+        )
+        return AnalyzeFrameResponse(
+            station_id=sid,
+            perception=perception,
+            forecast=forecast,
+            recommendation=rec,
+            is_fallback=True,
+            used_fallback=True,
+            model_used="cached-fallback",
+        )
+
+    # Generic fallback for any other station
+    top_corridor = station["auto_pool"]["corridor"]
+    est = station["baseline_exits"] + 42
+    eta = station["next_train_eta_min"]
+    perception = PerceptionResult(
+        estimated_exit_count=est,
+        density_level="moderate",
+        context_tags=["Evening peak", "Feeder sync window"],
+        weather_or_condition="Clear evening peak",
+        confidence=0.91,
+        visual_summary=f"Steady commuter buildup observed near {name} exit concourse.",
+    )
+    forecast = ForecastWindow(
+        window_minutes=15,
+        next_train_eta_min=eta,
+        predicted_exiting_passengers=est,
+        feeder_capacity_gap=32,
+        surge_level="moderate",
+        top_corridors=list(station["destination_splits"].keys())[:3],
+    )
+    rec = DispatchRecommendation(
+        id=f"rec-{sid}-hold",
+        station_id=sid,
+        station_name=station["name"],
+        line_id=line_id,
+        severity="moderate",
+        title=f"Hold {bus_route} at {name} for 3 min",
+        rationale=f"{est} exiting riders in {eta} min; syncing {bus_route} captures full transfer load.",
+        action_type="hold_bus",
+        bus_route=bus_route,
+        hold_minutes=3,
+        extra_autos=2,
+        synced_badge_text=f"Synced · {bus_route.replace('PMPML ', 'Bus ')} Held",
+        estimated_exits=est,
+        next_train_eta_min=eta,
+        context_tags=perception.context_tags,
+        status="pending",
+        source="simulated",
+        driver_alerts=MultilingualAlert(
+            en=f"{name} Exit · High demand in {eta} min · Shared rides to {top_corridor}",
+            hi=f"{name} एग्ज़िट · {eta} मिनट में ज़्यादा भीड़ · {top_corridor} के लिए शेयर ऑटो",
+            mr=f"{name} गेट · {eta} मिनिटांत जास्त गर्दी · {top_corridor} कडे शेअर रिक्षा",
+        ),
+        created_at=_now_iso(),
+    )
+    return AnalyzeFrameResponse(
+        station_id=sid,
+        perception=perception,
+        forecast=forecast,
+        recommendation=rec,
+        is_fallback=True,
+        used_fallback=True,
+        model_used="cached-fallback",
+    )
+
+
+def get_initial_recommendations() -> Dict[str, DispatchRecommendation]:
+    """Seed initial dispatcher queue with Balewadi and Hinjawadi Phase 2 recommendations."""
+    balewadi = get_cached_analysis_fallback("balewadi", "balewadi_hold").recommendation
+    balewadi.source = "live_schedule"
+    balewadi.next_train_eta_min = 8
+    balewadi.driver_alerts = MultilingualAlert(
+        en="Balewadi Exit · High demand in 8 min · Shared rides to Baner",
+        hi="बालेवाड़ी एग्ज़िट · 8 मिनट में ज़्यादा भीड़ · बानेर के लिए शेयर ऑटो",
+        mr="बालेवाडी बाहेर पडण्याचे गेट · ८ मिनिटांत जास्त गर्दी · बाणेरकडे शेअर रिक्षा",
+    )
+
+    hinjawadi = get_cached_analysis_fallback("hinjawadi-phase-2", "hinjawadi_surge").recommendation
+    hinjawadi.source = "live_schedule"
+    hinjawadi.severity = "moderate"
+    hinjawadi.status = "pending"
+
+    wakad = get_cached_analysis_fallback("wakad-chowk").recommendation
+    wakad.source = "live_schedule"
+
+    return {
+        balewadi.id: balewadi,
+        hinjawadi.id: hinjawadi,
+        wakad.id: wakad,
+    }
