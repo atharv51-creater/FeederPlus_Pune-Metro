@@ -77,6 +77,110 @@ def get_cached_analysis_fallback(station_id: str, scenario: str = "office_rush")
             model_used="cached-fallback",
         )
 
+    if sid == "swargate":
+        perception = PerceptionResult(
+            estimated_exit_count=185,
+            density_level="high",
+            context_tags=["South Pune interchange", "Evening peak rush", "Katraj · Bibwewadi"],
+            weather_or_condition="Evening rush · Swargate terminal concourse",
+            confidence=0.95,
+            visual_summary="Dense exiting passenger stream heading toward Katraj and Bibwewadi feeder bays.",
+        )
+        forecast = ForecastWindow(
+            window_minutes=15,
+            next_train_eta_min=4,
+            predicted_exiting_passengers=185,
+            feeder_capacity_gap=58,
+            surge_level="high",
+            top_corridors=["Katraj", "Bibwewadi", "Market Yard"],
+        )
+        rec = DispatchRecommendation(
+            id=f"rec-{sid}-hold-2b",
+            station_id=sid,
+            station_name=station["name"],
+            line_id=line_id,
+            severity="high",
+            title="Hold Metro Shuttle 2B for 3 min",
+            rationale="185 riders exiting in 4 min; holding Shuttle 2B covers Katraj & Bibwewadi transfers.",
+            action_type="hold_bus",
+            bus_route=bus_route,
+            hold_minutes=3,
+            extra_autos=3,
+            synced_badge_text="Synced · Metro Shuttle 2B active",
+            estimated_exits=185,
+            next_train_eta_min=4,
+            context_tags=perception.context_tags,
+            status="pending",
+            source="simulated",
+            driver_alerts=MultilingualAlert(
+                en="Swargate Exit · High demand in 4 min · Shared rides to Katraj & Bibwewadi",
+                hi="स्वारगेट एग्ज़िट · 4 मिनट में ज़्यादा भीड़ · कात्रज और बिबवेवाड़ी के लिए शेयर ऑटो",
+                mr="स्वारगेट गेट · ४ मिनिटांत जास्त गर्दी · कात्रज आणि बिबवेवाडीकडे शेअर रिक्षा",
+            ),
+            created_at=_now_iso(),
+        )
+        return AnalyzeFrameResponse(
+            station_id=sid,
+            perception=perception,
+            forecast=forecast,
+            recommendation=rec,
+            is_fallback=True,
+            used_fallback=True,
+            model_used="cached-fallback",
+        )
+
+    if sid == "ramwadi":
+        perception = PerceptionResult(
+            estimated_exit_count=160,
+            density_level="high",
+            context_tags=["East IT corridor surge", "Viman Nagar · Kharadi", "Evening peak"],
+            weather_or_condition="Evening IT peak · Ramwadi exit gate",
+            confidence=0.94,
+            visual_summary="Heavy commuter outflow queued along Ramwadi east escalator for Kharadi shuttles.",
+        )
+        forecast = ForecastWindow(
+            window_minutes=15,
+            next_train_eta_min=5,
+            predicted_exiting_passengers=160,
+            feeder_capacity_gap=44,
+            surge_level="high",
+            top_corridors=["Kharadi IT Park", "Viman Nagar", "Kalyani Nagar"],
+        )
+        rec = DispatchRecommendation(
+            id=f"rec-{sid}-kharadi",
+            station_id=sid,
+            station_name=station["name"],
+            line_id=line_id,
+            severity="high",
+            title="Dispatch 1 extra feeder (Kharadi IT Park Shuttle)",
+            rationale="160 riders exiting in 5 min toward Kharadi IT Park & Viman Nagar.",
+            action_type="dispatch_extra_feeder",
+            bus_route=bus_route,
+            hold_minutes=3,
+            extra_autos=3,
+            synced_badge_text="Synced · Kharadi IT Park Shuttle active",
+            estimated_exits=160,
+            next_train_eta_min=5,
+            context_tags=perception.context_tags,
+            status="pending",
+            source="simulated",
+            driver_alerts=MultilingualAlert(
+                en="Ramwadi Exit · High demand in 5 min · Shared rides to Kharadi IT Park",
+                hi="रामवाड़ी एग्ज़िट · 5 मिनट में ज़्यादा भीड़ · खराडी आईटी पार्क के लिए शेयर ऑटो",
+                mr="रामवाडी गेट · ५ मिनिटांत जास्त गर्दी · खराडी आयटी पार्ककडे शेअर रिक्षा",
+            ),
+            created_at=_now_iso(),
+        )
+        return AnalyzeFrameResponse(
+            station_id=sid,
+            perception=perception,
+            forecast=forecast,
+            recommendation=rec,
+            is_fallback=True,
+            used_fallback=True,
+            model_used="cached-fallback",
+        )
+
     if sid == "hinjawadi-phase-2" or scenario == "hinjawadi_surge":
         perception = PerceptionResult(
             estimated_exit_count=218,

@@ -500,10 +500,10 @@ STATIONS: Dict[str, Dict[str, Any]] = {
             "incoming_drivers": 3,
         },
         "destination_splits": {
-            "Katraj": 44,
-            "Bibwewadi": 28,
-            "Sahakarnagar": 18,
-            "Dhankawadi": 10,
+            "Katraj": 42,
+            "Bibwewadi": 26,
+            "Market Yard": 18,
+            "Hadapsar": 14,
         },
     },
 
@@ -745,17 +745,17 @@ STATIONS: Dict[str, Dict[str, Any]] = {
             "hold_minutes": 0,
         },
         "auto_pool": {
-            "corridor": "Kharadi",
+            "corridor": "Kharadi IT Park",
             "fare_inr": 30,
             "seats_filled": 2,
             "seats_total": 3,
             "incoming_drivers": 2,
         },
         "destination_splits": {
-            "Kharadi": 48,
+            "Kharadi IT Park": 46,
             "Viman Nagar": 26,
-            "Wadgaon Sheri": 16,
-            "Mundhwa": 10,
+            "Kalyani Nagar": 16,
+            "Wagholi": 12,
         },
     },
 }

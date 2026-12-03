@@ -62,7 +62,15 @@ export const DispatcherView: React.FC = () => {
   };
 
   const handleSimulateSurge = async () => {
-    await runFrameAnalysis(activeStationId, undefined, true);
+    const surgeTarget =
+      activeLineFilter === "pink"
+        ? "hinjawadi-phase-2"
+        : activeLineFilter === "purple"
+        ? "swargate"
+        : activeLineFilter === "aqua"
+        ? "ramwadi"
+        : activeStationId;
+    await runFrameAnalysis(surgeTarget, undefined, true);
   };
 
   const hasSelectedStationCard = visibleRecommendations.some(
@@ -141,14 +149,16 @@ export const DispatcherView: React.FC = () => {
               type="button"
               disabled={isAnalyzing}
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#1A73E8] text-white text-[13px] font-medium hover:bg-[#1557B0] disabled:opacity-60 transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 h-10 px-3 rounded-lg bg-[#1A73E8] text-white text-[13px] font-medium hover:bg-[#1557B0] disabled:opacity-60 transition-colors duration-200 whitespace-nowrap"
             >
               {isAnalyzing ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
               ) : (
-                <Camera className="w-4 h-4" />
+                <Camera className="w-4 h-4 shrink-0" />
               )}
-              <span>{isAnalyzing ? "Analyzing..." : "Scan Coach"}</span>
+              <span className="truncate">
+                {isAnalyzing ? "Analyzing crowd with Gemini..." : "Scan Coach"}
+              </span>
             </button>
 
             <button
@@ -285,24 +295,19 @@ const UnifiedDispatchCard: React.FC<UnifiedDispatchCardProps> = ({
   const sev = SEVERITY_BADGE[rec.severity];
 
   if (rec.status === "accepted") {
-    const actionSummary =
-      rec.action_type === "dispatch_extra_feeder"
-        ? `${rec.bus_route} dispatched`
-        : `${rec.bus_route} held`;
-
     return (
       <motion.div
         layout
         initial={{ opacity: 0, scale: 0.98 }}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ type: "spring", stiffness: 420, damping: 28 }}
+        transition={{ duration: 0.22, ease: MATERIAL_EASE }}
         onClick={onSelectStation}
         className="flex items-center justify-between gap-3 px-4 py-3.5 rounded-xl bg-[#E6F4EA] border border-[#1E8E3E]/35 text-[#137333] cursor-pointer"
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <CheckCircle2 className="w-4 h-4 text-[#1E8E3E] shrink-0" />
           <span className="text-[13px] font-medium truncate">
-            Synced · {actionSummary} ({rec.station_name.split(" (")[0]})
+            Synced · {rec.bus_route} active ({rec.station_name.split(" (")[0]})
           </span>
         </div>
       </motion.div>
@@ -322,7 +327,7 @@ const UnifiedDispatchCard: React.FC<UnifiedDispatchCardProps> = ({
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, x: 20 }}
-      transition={{ duration: 0.24, ease: MATERIAL_EASE }}
+      transition={{ duration: 0.22, ease: MATERIAL_EASE }}
       onClick={onSelectStation}
       className={`relative bg-white rounded-xl border overflow-hidden shadow-sm cursor-pointer transition-colors ${
         isSelectedStation ? "border-[#1A73E8] ring-2 ring-[#1A73E8]/15" : "border-[#E0E3E7]"

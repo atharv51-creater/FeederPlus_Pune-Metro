@@ -6,6 +6,8 @@ import { METRO_LINES } from "../data/puneMetroData";
 import { fetchTtsAudioApi } from "../services/api";
 import type { DriverLang } from "../types/transit";
 
+const MATERIAL_EASE: [number, number, number, number] = [0.2, 0, 0, 1];
+
 const LANG_OPTIONS: { id: DriverLang; label: string; bcp47: string }[] = [
   { id: "mr", label: "मराठी", bcp47: "mr-IN" },
   { id: "hi", label: "हिंदी", bcp47: "hi-IN" },
@@ -20,28 +22,32 @@ const UI_COPY: Record<
     ctaBtn: string;
     confirmedTitle: string;
     confirmedSub: (station: string, eta: number) => string;
+    completeBtn: string;
   }
 > = {
   mr: {
     voiceBtn: "आवाज अलर्ट ऐका",
-    speakingBtn: "अलर्ट सुरू आहे...",
+    speakingBtn: "थांबवा (अलर्ट सुरू आहे)",
     ctaBtn: "मी निघालो आहे",
-    confirmedTitle: "पिकअप कन्फर्म झाले",
-    confirmedSub: (station, eta) => `${station} गेटकडे रवाना · ${eta} मिनिटांत पोहोचणार`,
+    confirmedTitle: "En Route · Pickup Active",
+    confirmedSub: (station, eta) => `${station} गेटकडे रवाना · ${eta} मिनिटे ETA`,
+    completeBtn: "Complete Trip",
   },
   hi: {
     voiceBtn: "वॉइस अलर्ट सुनें",
-    speakingBtn: "अलर्ट चल रहा है...",
+    speakingBtn: "रोकें (अलर्ट चल रहा है)",
     ctaBtn: "मैं आ रहा हूँ",
-    confirmedTitle: "पिकअप कन्फर्म हो गया",
-    confirmedSub: (station, eta) => `${station} गेट की ओर रवाना · ${eta} मिनट`,
+    confirmedTitle: "En Route · Pickup Active",
+    confirmedSub: (station, eta) => `${station} गेट की ओर रवाना · ${eta} मिनट ETA`,
+    completeBtn: "Complete Trip",
   },
   en: {
     voiceBtn: "Play Voice Alert",
-    speakingBtn: "Speaking Alert...",
+    speakingBtn: "Stop Voice Alert",
     ctaBtn: "On My Way",
-    confirmedTitle: "Confirmed · En Route",
+    confirmedTitle: "En Route · Pickup Active",
     confirmedSub: (station, eta) => `Heading to ${station} Exit · ${eta} min ETA`,
+    completeBtn: "Complete Trip",
   },
 };
 
@@ -52,6 +58,7 @@ export const DriverView: React.FC = () => {
     activeDriverStationId,
     activeDriverDispatch,
     acceptDriverPickup,
+    completeDriverTrip,
   } = useTransit();
 
   const [lang, setLang] = useState<DriverLang>("mr");
@@ -106,6 +113,8 @@ export const DriverView: React.FC = () => {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
+    setIsSpeaking(false);
+    setIsLoadingAudio(false);
   };
 
   useEffect(() => {
@@ -113,6 +122,11 @@ export const DriverView: React.FC = () => {
       stopCurrentAudio();
     };
   }, []);
+
+  const handleLanguageChange = (nextLang: DriverLang) => {
+    stopCurrentAudio();
+    setLang(nextLang);
+  };
 
   const speakWithBrowserFallback = () => {
     const hasSpeech = typeof window !== "undefined" && "speechSynthesis" in window;
@@ -143,9 +157,13 @@ export const DriverView: React.FC = () => {
   };
 
   const handlePlayVoice = async () => {
-    stopCurrentAudio();
-    setIsLoadingAudio(true);
+    // Clicking again stops playback cleanly
+    if (isSpeaking || isLoadingAudio) {
+      stopCurrentAudio();
+      return;
+    }
 
+    setIsLoadingAudio(true);
     const blob = await fetchTtsAudioApi(alertText, lang);
     setIsLoadingAudio(false);
 
@@ -157,7 +175,6 @@ export const DriverView: React.FC = () => {
 
       audio.onplay = () => setIsSpeaking(true);
       audio.onended = () => {
-        setIsSpeaking(false);
         stopCurrentAudio();
       };
       audio.onerror = () => {
@@ -180,6 +197,10 @@ export const DriverView: React.FC = () => {
     await acceptDriverPickup(station.id, etaMinutes, station.auto_pool.corridor);
   };
 
+  const handleCompleteTrip = async () => {
+    await completeDriverTrip(station.id);
+  };
+
   return (
     <main className="min-h-[calc(100vh-56px)] bg-[#F8F9FA] px-4 py-8 flex flex-col items-center justify-center">
       <div className="w-full max-w-md space-y-5">
@@ -193,8 +214,8 @@ export const DriverView: React.FC = () => {
             <button
               key={opt.id}
               type="button"
-              onClick={() => setLang(opt.id)}
-              className={`h-11 rounded-lg text-[14px] font-semibold transition-colors ${
+              onClick={() => handleLanguageChange(opt.id)}
+              className={`h-11 rounded-lg text-[14px] font-semibold transition-colors duration-200 ${
                 lang === opt.id
                   ? "bg-[#1A73E8] text-white shadow-xs"
                   : "text-[#5F6368] hover:text-[#202124]"
@@ -226,7 +247,7 @@ export const DriverView: React.FC = () => {
                 key={`${station.id}-${lang}`}
                 initial={{ opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
+                transition={{ duration: 0.22, ease: MATERIAL_EASE }}
                 className="font-display text-[19px] font-medium text-[#202124] leading-snug"
               >
                 {alertText}
@@ -237,9 +258,8 @@ export const DriverView: React.FC = () => {
             <div className="space-y-3">
               <button
                 type="button"
-                disabled={isLoadingAudio}
                 onClick={handlePlayVoice}
-                className={`w-full min-h-[56px] px-5 rounded-xl border flex items-center justify-between transition-colors ${
+                className={`w-full min-h-[56px] px-5 rounded-xl border flex items-center justify-between transition-colors duration-200 ${
                   isSpeaking || isLoadingAudio
                     ? "bg-[#E8F0FE] border-[#1A73E8] text-[#1A73E8]"
                     : "bg-white border-[#E0E3E7] text-[#202124] hover:bg-[#F8F9FA]"
@@ -249,7 +269,7 @@ export const DriverView: React.FC = () => {
                   <Volume2 className="w-5 h-5 text-[#1A73E8]" />
                   <span>
                     {isLoadingAudio
-                      ? "..."
+                      ? "Loading Audio..."
                       : isSpeaking
                       ? copy.speakingBtn
                       : copy.voiceBtn}
@@ -274,7 +294,7 @@ export const DriverView: React.FC = () => {
                               delay: idx * 0.1,
                               ease: "easeInOut",
                             }
-                          : { duration: 0.2 }
+                          : { duration: 0.2, ease: MATERIAL_EASE }
                       }
                     />
                   ))}
@@ -286,7 +306,7 @@ export const DriverView: React.FC = () => {
                   type="button"
                   whileTap={{ scale: 0.985 }}
                   onClick={handleAcceptPickup}
-                  className="w-full min-h-[56px] px-5 rounded-xl bg-[#1A73E8] hover:bg-[#1557B0] text-white font-display text-[16px] font-semibold flex items-center justify-center gap-2 shadow-sm transition-colors"
+                  className="w-full min-h-[56px] px-5 rounded-xl bg-[#1A73E8] hover:bg-[#1557B0] text-white font-display text-[16px] font-semibold flex items-center justify-center gap-2 shadow-sm transition-colors duration-200"
                 >
                   <Navigation className="w-5 h-5" />
                   <span>{copy.ctaBtn}</span>
@@ -295,18 +315,27 @@ export const DriverView: React.FC = () => {
                 <motion.div
                   initial={{ opacity: 0, scale: 0.97 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  transition={{ type: "spring", stiffness: 380, damping: 26 }}
-                  className="w-full min-h-[56px] p-4 rounded-xl bg-[#E6F4EA] border border-[#1E8E3E]/40 text-[#137333] flex items-center gap-3"
+                  transition={{ duration: 0.22, ease: MATERIAL_EASE }}
+                  className="w-full min-h-[56px] p-4 rounded-xl bg-[#E6F4EA] border border-[#1E8E3E]/40 text-[#137333] flex items-center justify-between gap-3"
                 >
-                  <CheckCircle2 className="w-6 h-6 shrink-0 text-[#1E8E3E]" />
-                  <div className="min-w-0">
-                    <p className="font-display text-[15px] font-semibold">
-                      {copy.confirmedTitle}
-                    </p>
-                    <p className="text-[13px] text-[#137333]/90 mt-0.5 tabular-nums">
-                      {copy.confirmedSub(station.short_name, etaMinutes)}
-                    </p>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <CheckCircle2 className="w-6 h-6 shrink-0 text-[#1E8E3E]" />
+                    <div className="min-w-0">
+                      <p className="font-display text-[15px] font-semibold">
+                        {copy.confirmedTitle}
+                      </p>
+                      <p className="text-[13px] text-[#137333]/90 mt-0.5 tabular-nums truncate">
+                        {copy.confirmedSub(station.short_name, etaMinutes)}
+                      </p>
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={handleCompleteTrip}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-[#1E8E3E]/30 text-[12px] font-semibold text-[#137333] hover:bg-[#F6FBF7] shrink-0 transition-colors duration-200"
+                  >
+                    {copy.completeBtn}
+                  </button>
                 </motion.div>
               )}
             </div>

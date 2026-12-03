@@ -23,6 +23,7 @@ from app.models import (
     DispatchActionRequest,
     DispatchRecommendation,
     DriverAcceptRequest,
+    DriverCompleteRequest,
     ForecastWindow,
     RiderDestinationRequest,
     RiderJoinPoolRequest,
@@ -237,6 +238,20 @@ def text_to_speech(payload: TtsRequest) -> Response:
     return Response(content=audio_bytes, media_type=mime_type)
 
 
+@app.post("/api/reset")
+def reset_demo_state() -> Dict[str, Any]:
+    state.stations = copy.deepcopy(STATIONS)
+    state.recommendations = get_initial_recommendations()
+    state.active_driver_station_id = "balewadi"
+    state.active_driver_dispatch = None
+    state.touch()
+    logger.info("[FeederPulse] /api/reset -> Demo state restored to defaults")
+    return {
+        "status": "reset",
+        "state": state.snapshot(),
+    }
+
+
 @app.post("/api/dispatch/{station_id}/action")
 def dispatch_action(station_id: str, payload: DispatchActionRequest) -> Dict[str, Any]:
     if station_id not in state.stations:
@@ -248,7 +263,7 @@ def dispatch_action(station_id: str, payload: DispatchActionRequest) -> Dict[str
 
     station = state.stations[station_id]
 
-    if payload.decision == "accept":
+    if payload.resolved_decision == "accept":
         rec.status = "accepted"
         station["feeder_bus"]["held_for_train"] = True
         station["feeder_bus"]["hold_minutes"] = rec.hold_minutes or 3
@@ -303,6 +318,27 @@ def driver_accept(payload: DriverAcceptRequest) -> Dict[str, Any]:
     }
 
 
+@app.post("/api/driver/complete")
+def driver_complete(payload: DriverCompleteRequest) -> Dict[str, Any]:
+    if payload.station_id not in state.stations:
+        raise HTTPException(status_code=404, detail=f"Unknown station_id: {payload.station_id}")
+
+    station = state.stations[payload.station_id]
+    station["auto_pool"]["incoming_drivers"] = max(1, station["auto_pool"]["incoming_drivers"] - 1)
+    if (
+        state.active_driver_dispatch
+        and state.active_driver_dispatch.get("station_id") == payload.station_id
+    ):
+        state.active_driver_dispatch = None
+
+    state.touch()
+    return {
+        "station": station,
+        "active_driver_dispatch": state.active_driver_dispatch,
+        "state": state.snapshot(),
+    }
+
+
 @app.post("/api/rider/destination")
 def rider_destination(payload: RiderDestinationRequest) -> Dict[str, Any]:
     if payload.station_id not in state.stations:
@@ -347,10 +383,10 @@ def rider_join_pool(payload: RiderJoinPoolRequest) -> Dict[str, Any]:
     if payload.destination:
         pool["corridor"] = payload.destination
 
-    if pool["seats_filled"] < pool["seats_total"]:
+    if payload.leave:
+        pool["seats_filled"] = max(0, pool["seats_filled"] - 1)
+    elif pool["seats_filled"] < pool["seats_total"]:
         pool["seats_filled"] += 1
-    else:
-        pool["seats_filled"] = 1
 
     state.touch()
     return {

@@ -57,7 +57,12 @@ class DispatchRecommendation(BaseModel):
 
 class DispatchActionRequest(BaseModel):
     recommendation_id: str
-    decision: Literal["accept", "dismiss"]
+    decision: Optional[Literal["accept", "dismiss"]] = None
+    action: Optional[Literal["accept", "dismiss"]] = None
+
+    @property
+    def resolved_decision(self) -> Literal["accept", "dismiss"]:
+        return self.decision or self.action or "accept"
 
 
 class DriverAcceptRequest(BaseModel):
@@ -65,6 +70,10 @@ class DriverAcceptRequest(BaseModel):
     driver_id: str = "MH12-AU-4821"
     eta_minutes: int = 8
     corridor: Optional[str] = None
+
+
+class DriverCompleteRequest(BaseModel):
+    station_id: str
 
 
 class RiderDestinationRequest(BaseModel):
@@ -75,6 +84,7 @@ class RiderDestinationRequest(BaseModel):
 class RiderJoinPoolRequest(BaseModel):
     station_id: str
     destination: Optional[str] = None
+    leave: bool = False
 
 
 class TtsRequest(BaseModel):

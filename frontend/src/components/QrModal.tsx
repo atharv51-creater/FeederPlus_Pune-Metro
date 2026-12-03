@@ -91,10 +91,10 @@ export const QrModal: React.FC<QrModalProps> = ({ station, isOpen, onClose }) =>
             <button
               type="button"
               onClick={handleCopy}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[#1A73E8] hover:bg-[#E8F0FE]"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-medium text-[#1A73E8] hover:bg-[#E8F0FE] shrink-0"
             >
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? "Copied" : "Copy"}</span>
+              <span>{copied ? "Copied!" : "Copy Link"}</span>
             </button>
           </div>
 

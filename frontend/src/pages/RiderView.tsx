@@ -5,6 +5,8 @@ import { CheckCircle2, IndianRupee } from "lucide-react";
 import { useTransit } from "../context/TransitContext";
 import { METRO_LINES, RIDER_DESTINATION_CHIPS } from "../data/puneMetroData";
 
+const MATERIAL_EASE: [number, number, number, number] = [0.2, 0, 0, 1];
+
 export const RiderView: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const {
@@ -42,7 +44,8 @@ export const RiderView: React.FC = () => {
   const line = METRO_LINES[resolvedStation.line_id];
   const bus = resolvedStation.feeder_bus;
   const pool = resolvedStation.auto_pool;
-  const fillPct = Math.round((pool.seats_filled / pool.seats_total) * 100);
+  const fillPct = Math.min(100, Math.round((pool.seats_filled / pool.seats_total) * 100));
+  const isPoolFull = pool.seats_filled >= pool.seats_total;
   const destinationChips = useMemo(() => {
     const keys = Object.keys(resolvedStation.destination_splits);
     return keys.length > 0 ? keys.slice(0, 4) : [...RIDER_DESTINATION_CHIPS];
@@ -53,9 +56,14 @@ export const RiderView: React.FC = () => {
     await signalRiderDestination(resolvedStation.id, dest);
   };
 
-  const handleJoinPool = async () => {
-    setJoinedPool(true);
-    await joinAutoPool(resolvedStation.id, selectedDest);
+  const handleTogglePool = async () => {
+    if (joinedPool) {
+      setJoinedPool(false);
+      await joinAutoPool(resolvedStation.id, selectedDest, true);
+    } else {
+      setJoinedPool(true);
+      await joinAutoPool(resolvedStation.id, selectedDest, false);
+    }
   };
 
   return (
@@ -83,7 +91,7 @@ export const RiderView: React.FC = () => {
                 setActiveStationId(nextId);
                 setSearchParams({ station: nextId });
               }}
-              className="h-9 max-w-[132px] rounded-lg border border-[#E0E3E7] bg-[#F8F9FA] px-2.5 text-[13px] font-medium text-[#202124] shrink-0"
+              className="h-9 max-w-[138px] rounded-lg border border-[#E0E3E7] bg-[#F8F9FA] px-2.5 text-[13px] font-medium text-[#202124] shrink-0"
             >
               {stations.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -133,38 +141,52 @@ export const RiderView: React.FC = () => {
               </h2>
             </div>
 
-            <p className="inline-flex items-center font-display text-[18px] font-semibold text-[#202124] tabular-nums">
-              <IndianRupee className="w-4 h-4" />
-              <span>{pool.fare_inr}</span>
-            </p>
+            <div className="text-right">
+              <p className="inline-flex items-center font-display text-[18px] font-semibold text-[#202124] tabular-nums">
+                <IndianRupee className="w-4 h-4" />
+                <span>{pool.fare_inr}</span>
+              </p>
+              <p className="text-[12px] font-medium text-[#1E8E3E] tabular-nums mt-0.5">
+                {pool.incoming_drivers} autos en route
+              </p>
+            </div>
           </div>
 
           <div>
-            <p className="text-[13px] font-medium text-[#5F6368] tabular-nums mb-2">
-              {pool.seats_filled} of {pool.seats_total} seats filled
-            </p>
+            <div className="flex items-center justify-between gap-2 text-[13px] mb-2">
+              <span className="font-medium text-[#5F6368] tabular-nums">
+                {pool.seats_filled} of {pool.seats_total} seats filled
+              </span>
+              {isPoolFull && (
+                <span className="text-[12px] font-semibold text-[#137333]">
+                  Pool Full · Auto Dispatching
+                </span>
+              )}
+            </div>
             <div className="h-2 w-full bg-[#F1F3F4] rounded-full overflow-hidden">
               <motion.div
-                className="h-full rounded-full bg-[#1A73E8]"
+                className={`h-full rounded-full ${
+                  isPoolFull ? "bg-[#1E8E3E]" : "bg-[#1A73E8]"
+                }`}
                 animate={{ width: `${fillPct}%` }}
-                transition={{ duration: 0.26, ease: [0.2, 0, 0, 1] }}
+                transition={{ duration: 0.24, ease: MATERIAL_EASE }}
               />
             </div>
           </div>
 
           <button
             type="button"
-            onClick={handleJoinPool}
-            className={`w-full min-h-[48px] px-4 rounded-xl text-[14px] font-semibold transition-colors flex items-center justify-center gap-2 ${
+            onClick={handleTogglePool}
+            className={`w-full min-h-[48px] px-4 rounded-xl text-[14px] font-semibold transition-colors duration-200 flex items-center justify-center gap-2 ${
               joinedPool
-                ? "bg-[#E6F4EA] text-[#137333] border border-[#1E8E3E]/40"
+                ? "bg-[#E6F4EA] text-[#137333] border border-[#1E8E3E]/40 hover:bg-[#DCEFE2]"
                 : "bg-[#1A73E8] hover:bg-[#1557B0] text-white"
             }`}
           >
             {joinedPool ? (
               <>
                 <CheckCircle2 className="w-4 h-4 text-[#1E8E3E]" />
-                <span>Seat Reserved</span>
+                <span>Seat Reserved (₹{pool.fare_inr}) · Leave Pool</span>
               </>
             ) : (
               <span>Join Pool</span>
@@ -185,7 +207,7 @@ export const RiderView: React.FC = () => {
                   key={dest}
                   type="button"
                   onClick={() => handleSelectChip(dest)}
-                  className={`h-9 px-3.5 rounded-full text-[13px] font-medium border transition-colors ${
+                  className={`h-9 px-3.5 rounded-full text-[13px] font-medium border transition-colors duration-200 ${
                     active
                       ? "bg-[#E8F0FE] border-[#1A73E8] text-[#1A73E8]"
                       : "bg-[#F8F9FA] border-[#E0E3E7] text-[#202124] hover:bg-[#F1F3F4]"

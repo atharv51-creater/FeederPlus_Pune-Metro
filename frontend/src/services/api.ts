@@ -51,7 +51,15 @@ export function buildLocalFallbackAnalysis(
   simulate: boolean
 ): AnalyzeFrameResponse {
   const isHinjawadi = station.id === "hinjawadi-phase-2";
-  const count = isHinjawadi ? 218 : station.baseline_exits + 54;
+  const isSwargate = station.id === "swargate";
+  const isRamwadi = station.id === "ramwadi";
+  const count = isHinjawadi
+    ? 225
+    : isSwargate
+    ? 185
+    : isRamwadi
+    ? 160
+    : station.baseline_exits + 54;
   const topCorridor =
     Object.entries(station.destination_splits).sort((a, b) => b[1] - a[1])[0]?.[0] ??
     station.auto_pool.corridor;
@@ -63,22 +71,26 @@ export function buildLocalFallbackAnalysis(
     line_id: station.line_id,
     severity: "high",
     title: isHinjawadi
-      ? "Dispatch 1 extra feeder to Hinjawadi Phase 2"
-      : `Hold ${station.feeder_bus.route} at ${station.short_name} for 3 min`,
+      ? "Dispatch 1 extra feeder (PMPML E-12)"
+      : isRamwadi
+      ? "Dispatch 1 extra feeder (Kharadi IT Park Shuttle)"
+      : `Hold ${station.feeder_bus.route} for 3 min`,
     rationale: isHinjawadi
       ? "225 riders arriving in 4 min; PMPML E-12 capacity exceeded by 74 riders under light rain."
       : `${count} exiting riders projected in ${station.next_train_eta_min} min; syncing ${station.feeder_bus.route} prevents transfer gap.`,
-    action_type: isHinjawadi ? "dispatch_extra_feeder" : "hold_bus",
+    action_type: isHinjawadi || isRamwadi ? "dispatch_extra_feeder" : "hold_bus",
     bus_route: station.feeder_bus.route,
     hold_minutes: 3,
-    extra_autos: isHinjawadi ? 4 : 2,
-    synced_badge_text: isHinjawadi
-      ? "Synced · Extra Feeder + E-12 Held"
-      : `Synced · ${station.feeder_bus.route.replace("PMPML ", "Bus ")} Held`,
+    extra_autos: isHinjawadi ? 4 : 3,
+    synced_badge_text: `Synced · ${station.feeder_bus.route} active`,
     estimated_exits: count,
     next_train_eta_min: station.next_train_eta_min,
     context_tags: isHinjawadi
-      ? ["IT Park shift change", "Coach 3–4 full", "Light rain"]
+      ? ["Light rain", "IT Park shift change", "Coach 3–4 full"]
+      : isSwargate
+      ? ["South Pune interchange", "Katraj · Bibwewadi rush"]
+      : isRamwadi
+      ? ["East IT corridor surge", "Viman Nagar · Kharadi"]
       : ["Peak office rush", "Platform concourse surge"],
     status: "pending",
     source: simulate ? "simulated" : "gemini_vision",
@@ -97,7 +109,7 @@ export function buildLocalFallbackAnalysis(
       density_level: "high",
       context_tags: rec.context_tags,
       weather_or_condition: isHinjawadi
-        ? "Monsoon drizzle · 18:05 IT shift exit"
+        ? "Light rain · 18:05 IT shift exit"
         : "Evening office peak · Clear visibility",
       confidence: 0.94,
       visual_summary: isHinjawadi
@@ -249,7 +261,8 @@ export async function sendRiderDestinationApi(
 
 export async function sendRiderJoinPoolApi(
   stationId: string,
-  destination?: string
+  destination?: string,
+  leave = false
 ): Promise<{ state?: TransitSnapshot; backendOnline: boolean }> {
   try {
     const res = await fetchWithTimeout(
@@ -257,10 +270,45 @@ export async function sendRiderJoinPoolApi(
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ station_id: stationId, destination }),
+        body: JSON.stringify({ station_id: stationId, destination, leave }),
       },
       3000
     );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    return { state: data.state as TransitSnapshot, backendOnline: true };
+  } catch {
+    return { backendOnline: false };
+  }
+}
+
+export async function sendDriverCompleteApi(
+  stationId: string
+): Promise<{ state?: TransitSnapshot; backendOnline: boolean }> {
+  try {
+    const res = await fetchWithTimeout(
+      `${API_BASE}/api/driver/complete`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ station_id: stationId }),
+      },
+      3000
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    return { state: data.state as TransitSnapshot, backendOnline: true };
+  } catch {
+    return { backendOnline: false };
+  }
+}
+
+export async function resetDemoStateApi(): Promise<{
+  state?: TransitSnapshot;
+  backendOnline: boolean;
+}> {
+  try {
+    const res = await fetchWithTimeout(`${API_BASE}/api/reset`, { method: "POST" }, 3000);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     return { state: data.state as TransitSnapshot, backendOnline: true };

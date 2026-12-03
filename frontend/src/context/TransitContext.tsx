@@ -3,8 +3,10 @@ import { SEEDED_RECOMMENDATIONS, SEEDED_STATIONS } from "../data/puneMetroData";
 import {
   analyzeFrameApi,
   fetchTransitState,
+  resetDemoStateApi,
   sendDispatchActionApi,
   sendDriverAcceptApi,
+  sendDriverCompleteApi,
   sendRiderDestinationApi,
   sendRiderJoinPoolApi,
 } from "../services/api";
@@ -44,8 +46,10 @@ interface TransitContextValue {
     decision: "accept" | "dismiss"
   ) => Promise<void>;
   acceptDriverPickup: (stationId: string, etaMinutes?: number, corridor?: string) => Promise<void>;
+  completeDriverTrip: (stationId: string) => Promise<void>;
   signalRiderDestination: (stationId: string, destination: string) => Promise<void>;
-  joinAutoPool: (stationId: string, destination?: string) => Promise<void>;
+  joinAutoPool: (stationId: string, destination?: string, leave?: boolean) => Promise<void>;
+  resetDemoState: () => Promise<void>;
 }
 
 const TransitContext = createContext<TransitContextValue | null>(null);
@@ -391,14 +395,13 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const joinAutoPool = useCallback(
-    async (stationId: string, destination?: string) => {
+    async (stationId: string, destination?: string, leave = false) => {
       const now = new Date().toISOString();
       const nextStations = stations.map((s) => {
         if (s.id !== stationId) return s;
-        const filled =
-          s.auto_pool.seats_filled < s.auto_pool.seats_total
-            ? s.auto_pool.seats_filled + 1
-            : 1;
+        const filled = leave
+          ? Math.max(0, s.auto_pool.seats_filled - 1)
+          : Math.min(s.auto_pool.seats_total, s.auto_pool.seats_filled + 1);
         return {
           ...s,
           auto_pool: {
@@ -419,7 +422,7 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
         last_sync_at: now,
       });
 
-      const res = await sendRiderJoinPoolApi(stationId, destination);
+      const res = await sendRiderJoinPoolApi(stationId, destination, leave);
       setBackendOnline(res.backendOnline);
       if (res.state) {
         applySnapshot(res.state);
@@ -435,6 +438,72 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
       broadcastSnapshot,
     ]
   );
+
+  const completeDriverTrip = useCallback(
+    async (stationId: string) => {
+      const now = new Date().toISOString();
+      const nextStations = stations.map((s) =>
+        s.id === stationId
+          ? {
+              ...s,
+              auto_pool: {
+                ...s.auto_pool,
+                incoming_drivers: Math.max(1, s.auto_pool.incoming_drivers - 1),
+              },
+            }
+          : s
+      );
+      setStations(nextStations);
+      setActiveDriverDispatch(null);
+      setLastSyncAt(now);
+
+      broadcastSnapshot({
+        stations: nextStations,
+        recommendations,
+        active_driver_station_id: stationId,
+        active_driver_dispatch: null,
+        last_sync_at: now,
+      });
+
+      const res = await sendDriverCompleteApi(stationId);
+      setBackendOnline(res.backendOnline);
+      if (res.state) {
+        applySnapshot(res.state);
+        broadcastSnapshot(res.state);
+      }
+    },
+    [stations, recommendations, applySnapshot, broadcastSnapshot]
+  );
+
+  const resetDemoState = useCallback(async () => {
+    const defaultStations = structuredClone(SEEDED_STATIONS);
+    const defaultRecs = structuredClone(SEEDED_RECOMMENDATIONS);
+    const now = new Date().toISOString();
+
+    setStations(defaultStations);
+    setRecommendations(defaultRecs);
+    setActiveLineFilter("pink");
+    setActiveStationId("balewadi");
+    setActiveDriverStationId("balewadi");
+    setActiveDriverDispatch(null);
+    setLatestAnalysis(null);
+    setLastSyncAt(now);
+
+    broadcastSnapshot({
+      stations: defaultStations,
+      recommendations: defaultRecs,
+      active_driver_station_id: "balewadi",
+      active_driver_dispatch: null,
+      last_sync_at: now,
+    });
+
+    const res = await resetDemoStateApi();
+    setBackendOnline(res.backendOnline);
+    if (res.state) {
+      applySnapshot(res.state);
+      broadcastSnapshot(res.state);
+    }
+  }, [applySnapshot, broadcastSnapshot]);
 
   const value: TransitContextValue = {
     stations,
@@ -453,8 +522,10 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
     runFrameAnalysis,
     handleDispatchDecision,
     acceptDriverPickup,
+    completeDriverTrip,
     signalRiderDestination,
     joinAutoPool,
+    resetDemoState,
   };
 
   return <TransitContext.Provider value={value}>{children}</TransitContext.Provider>;
