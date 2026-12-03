@@ -1,24 +1,11 @@
 import React from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { Radio, Navigation, Users, LayoutDashboard } from "lucide-react";
+import { Navigation, Users, LayoutDashboard } from "lucide-react";
 import { useTransit } from "../context/TransitContext";
 
 export const Navbar: React.FC = () => {
-  const { activeStationId, backendOnline, lastSyncAt } = useTransit();
+  const { activeStationId } = useTransit();
   const location = useLocation();
-
-  const formattedTime = React.useMemo(() => {
-    try {
-      return new Date(lastSyncAt).toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: false,
-      });
-    } catch {
-      return "18:05:00";
-    }
-  }, [lastSyncAt]);
 
   const navItems = [
     {
@@ -43,7 +30,7 @@ export const Navbar: React.FC = () => {
 
   return (
     <header className="sticky top-0 z-30 h-14 bg-white border-b border-[#E0E3E7]">
-      <div className="h-full max-w-[1600px] mx-auto px-3 sm:px-5 flex items-center justify-between gap-2">
+      <div className="h-full max-w-[1600px] mx-auto px-3 sm:px-5 flex items-center justify-between gap-3">
         {/* Wordmark */}
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-[#1A73E8] flex items-center justify-center shrink-0 shadow-xs">
@@ -90,29 +77,6 @@ export const Navbar: React.FC = () => {
             );
           })}
         </nav>
-
-        {/* Live Sync Status */}
-        <div className="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-full bg-[#F8F9FA] border border-[#E0E3E7]">
-          <span className="relative flex h-2 w-2">
-            <span
-              className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                backendOnline ? "bg-[#1E8E3E]" : "bg-[#E37400]"
-              }`}
-            />
-            <span
-              className={`relative inline-flex rounded-full h-2 w-2 ${
-                backendOnline ? "bg-[#1E8E3E]" : "bg-[#E37400]"
-              }`}
-            />
-          </span>
-          <Radio className="w-3.5 h-3.5 text-[#5F6368]" />
-          <span className="text-[12px] font-medium text-[#202124]">
-            {backendOnline ? "Live Sync" : "Edge Cache"}
-          </span>
-          <span className="text-[11px] text-[#5F6368] tabular-nums border-l border-[#E0E3E7] pl-2">
-            {formattedTime}
-          </span>
-        </div>
       </div>
     </header>
   );
