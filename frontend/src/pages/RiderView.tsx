@@ -43,6 +43,10 @@ export const RiderView: React.FC = () => {
   const bus = resolvedStation.feeder_bus;
   const pool = resolvedStation.auto_pool;
   const fillPct = Math.round((pool.seats_filled / pool.seats_total) * 100);
+  const destinationChips = useMemo(() => {
+    const keys = Object.keys(resolvedStation.destination_splits);
+    return keys.length > 0 ? keys.slice(0, 4) : [...RIDER_DESTINATION_CHIPS];
+  }, [resolvedStation.destination_splits]);
 
   const handleSelectChip = async (dest: string) => {
     setSelectedDest(dest);
@@ -174,7 +178,7 @@ export const RiderView: React.FC = () => {
             Where are you heading?
           </p>
           <div className="flex flex-wrap gap-2">
-            {RIDER_DESTINATION_CHIPS.map((dest) => {
+            {destinationChips.map((dest) => {
               const active = selectedDest === dest;
               return (
                 <button

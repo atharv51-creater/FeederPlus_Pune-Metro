@@ -41,7 +41,11 @@ export const DispatcherView: React.FC = () => {
   const [qrOpen, setQrOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const visibleRecommendations = recommendations.filter((r) => r.status !== "dismissed");
+  const visibleRecommendations = useMemo(() => {
+    return recommendations
+      .filter((r) => r.status !== "dismissed")
+      .sort((a, b) => Number(b.station_id === activeStationId) - Number(a.station_id === activeStationId));
+  }, [recommendations, activeStationId]);
 
   const sortedSplits = useMemo(() => {
     return Object.entries(activeStation.destination_splits).sort((a, b) => b[1] - a[1]);
@@ -275,7 +279,7 @@ const UnifiedDispatchCard: React.FC<UnifiedDispatchCardProps> = ({
       transition={{ duration: 0.24, ease: MATERIAL_EASE }}
       onClick={onSelectStation}
       className={`relative bg-white rounded-xl border overflow-hidden shadow-sm cursor-pointer transition-colors ${
-        isSelectedStation ? "border-[#1A73E8]/60" : "border-[#E0E3E7]"
+        isSelectedStation ? "border-[#1A73E8] ring-2 ring-[#1A73E8]/15" : "border-[#E0E3E7]"
       }`}
     >
       <div

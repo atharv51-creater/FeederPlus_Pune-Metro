@@ -186,7 +186,7 @@ def get_cached_analysis_fallback(station_id: str, scenario: str = "office_rush")
 
 
 def get_initial_recommendations() -> Dict[str, DispatchRecommendation]:
-    """Seed initial dispatcher queue with Balewadi and Hinjawadi Phase 2 recommendations."""
+    """Seed initial dispatcher queue across Pink, Purple, and Aqua lines."""
     balewadi = get_cached_analysis_fallback("balewadi", "balewadi_hold").recommendation
     balewadi.source = "live_schedule"
     balewadi.next_train_eta_min = 8
@@ -198,8 +198,60 @@ def get_initial_recommendations() -> Dict[str, DispatchRecommendation]:
 
     hinjawadi = get_cached_analysis_fallback("hinjawadi-phase-2", "hinjawadi_surge").recommendation
     hinjawadi.source = "live_schedule"
-    hinjawadi.severity = "moderate"
+    hinjawadi.severity = "high"
     hinjawadi.status = "pending"
+
+    swargate = DispatchRecommendation(
+        id="rec-swargate-hold-2b",
+        station_id="swargate",
+        station_name="Swargate",
+        line_id="purple",
+        severity="high",
+        title="Hold Metro Shuttle 2B for 3 min",
+        rationale="185 riders exiting in 4 min; holding Shuttle 2B covers Katraj & Bibwewadi transfers.",
+        action_type="hold_bus",
+        bus_route="Metro Shuttle 2B",
+        hold_minutes=3,
+        extra_autos=3,
+        synced_badge_text="Synced · Shuttle 2B Held",
+        estimated_exits=185,
+        next_train_eta_min=4,
+        context_tags=["South Pune interchange", "Katraj · Bibwewadi rush"],
+        status="pending",
+        source="live_schedule",
+        driver_alerts=MultilingualAlert(
+            en="Swargate Exit · High demand in 4 min · Shared rides to Katraj & Bibwewadi",
+            hi="स्वारगेट एग्ज़िट · 4 मिनट में ज़्यादा भीड़ · कात्रज और बिबवेवाड़ी के लिए शेयर ऑटो",
+            mr="स्वारगेट गेट · ४ मिनिटांत जास्त गर्दी · कात्रज आणि बिबवेवाडीकडे शेअर रिक्षा",
+        ),
+        created_at="2026-12-03T12:22:00Z",
+    )
+
+    ramwadi = DispatchRecommendation(
+        id="rec-ramwadi-kharadi",
+        station_id="ramwadi",
+        station_name="Ramwadi",
+        line_id="aqua",
+        severity="high",
+        title="Dispatch 1 extra feeder (Kharadi IT Park Shuttle)",
+        rationale="160 riders exiting in 5 min toward Kharadi IT Park & Viman Nagar.",
+        action_type="dispatch_extra_feeder",
+        bus_route="Kharadi IT Park Shuttle",
+        hold_minutes=3,
+        extra_autos=3,
+        synced_badge_text="Synced · Kharadi Shuttle Dispatched",
+        estimated_exits=160,
+        next_train_eta_min=5,
+        context_tags=["East IT corridor surge", "Kharadi · Viman Nagar"],
+        status="pending",
+        source="live_schedule",
+        driver_alerts=MultilingualAlert(
+            en="Ramwadi Exit · High demand in 5 min · Shared rides to Kharadi",
+            hi="रामवाड़ी एग्ज़िट · 5 मिनट में ज़्यादा भीड़ · खराडी के लिए शेयर ऑटो",
+            mr="रामवाडी गेट · ५ मिनिटांत जास्त गर्दी · खराडीकडे शेअर रिक्षा",
+        ),
+        created_at="2026-12-03T12:18:00Z",
+    )
 
     wakad = get_cached_analysis_fallback("wakad-chowk").recommendation
     wakad.source = "live_schedule"
@@ -207,5 +259,7 @@ def get_initial_recommendations() -> Dict[str, DispatchRecommendation]:
     return {
         balewadi.id: balewadi,
         hinjawadi.id: hinjawadi,
+        swargate.id: swargate,
+        ramwadi.id: ramwadi,
         wakad.id: wakad,
     }
