@@ -17,7 +17,7 @@ interface MapStationDef {
   lineId: LineId;
   dispatchId: string;
   isHub?: boolean;
-  interchangeLines?: [LineId, LineId];
+  interchangeLines?: LineId[];
   pinAt?: "shivajinagar" | "civil-court";
   isSecondaryInterchange?: boolean;
 }
@@ -90,29 +90,30 @@ const FIRST_STOP = [3, 1, 2];
 const FIRST_ARRIVAL = [0.6, 2.4, 4.2];
 const TOOLTIP_W = 228;
 
-// Octilinear 0° / 45° / 90° tracks where:
-// - Pink & Purple intersect at Shivajinagar: (680, 200) landscape / (245, 465) portrait
-// - Purple & Aqua intersect at Civil Court: (745, 265) landscape / (220, 570) portrait
+// Octilinear 0° / 45° / 90° tracks spanning full canvas width:
+// - Line 3 Pink: Hinjawadi Ph 3 (west) -> Balewadi -> Baner -> SPPU -> Shivajinagar -> Civil Court
+// - Line 1 Purple: PCMC (north) -> Shivajinagar -> Civil Court -> Mandai -> Swargate (south)
+// - Line 2 Aqua: Vanaz (south-west) -> Civil Court -> Pune Station -> Ramwadi (north-east)
 const LANDSCAPE_TRACKS: number[][] = [
-  [60, 390, 340, 390, 530, 200, 680, 200], // Line 3 Pink (ends at Shivajinagar)
-  [110, 90, 570, 90, 860, 380, 1120, 380], // Line 1 Purple
-  [80, 470, 540, 470, 890, 120, 1130, 120], // Line 2 Aqua
+  [60, 380, 360, 380, 540, 200, 860, 200, 940, 280], // Line 3 Pink
+  [250, 80, 740, 80, 940, 280, 940, 495], // Line 1 Purple
+  [60, 470, 580, 470, 770, 280, 940, 280, 1140, 80], // Line 2 Aqua
 ];
 
 const PORTRAIT_TRACKS: number[][] = [
-  [110, 50, 110, 330, 245, 465], // Line 3 Pink (ends at Shivajinagar)
-  [420, 70, 420, 290, 220, 490, 220, 830], // Line 1 Purple
-  [70, 740, 70, 570, 350, 570, 470, 450, 470, 120], // Line 2 Aqua
+  [100, 45, 100, 360, 260, 520, 260, 595], // Line 3 Pink
+  [430, 50, 430, 350, 260, 520, 260, 845], // Line 1 Purple
+  [65, 760, 65, 595, 360, 595, 485, 470, 485, 180], // Line 2 Aqua
 ];
 
 const INTERCHANGE_PTS: Record<Orientation, { shivajinagar: Pt; "civil-court": Pt }> = {
   landscape: {
-    shivajinagar: { x: 680, y: 200 },
-    "civil-court": { x: 745, y: 265 },
+    shivajinagar: { x: 860, y: 200 },
+    "civil-court": { x: 940, y: 280 },
   },
   portrait: {
-    shivajinagar: { x: 245, y: 465 },
-    "civil-court": { x: 220, y: 570 },
+    shivajinagar: { x: 260, y: 520 },
+    "civil-court": { x: 260, y: 595 },
   },
 };
 
@@ -123,13 +124,15 @@ const LINE_ORDER_META: { index: number; lineId: LineId }[] = [
 ];
 
 const PUNE_METRO_STATIONS: MapStationDef[][] = [
-  // Line 3 Pink (8 stations, terminating at Shivajinagar interchange)
+  // Line 3 Pink (Real corridor: Hinjawadi Ph 3 -> Shivajinagar -> Civil Court)
   [
     { id: "pink-hinjawadi-ph3", title: "Hinjawadi Ph 3", line: 0, lineId: "pink", dispatchId: "hinjawadi-phase-2" },
+    { id: "pink-quadron", title: "Quadron", line: 0, lineId: "pink", dispatchId: "hinjawadi-phase-2" },
     { id: "hinjawadi-phase-2", title: "Hinjawadi Ph 2", line: 0, lineId: "pink", dispatchId: "hinjawadi-phase-2", isHub: true },
     { id: "pink-wipro-circle", title: "Wipro Circle", line: 0, lineId: "pink", dispatchId: "hinjawadi-phase-2" },
     { id: "wakad-chowk", title: "Wakad Chowk", line: 0, lineId: "pink", dispatchId: "wakad-chowk", isHub: true },
     { id: "balewadi", title: "Balewadi", line: 0, lineId: "pink", dispatchId: "balewadi", isHub: true },
+    { id: "pink-balewadi-phata", title: "Balewadi Phata", line: 0, lineId: "pink", dispatchId: "balewadi" },
     { id: "pink-baner", title: "Baner", line: 0, lineId: "pink", dispatchId: "balewadi" },
     { id: "pink-sppu", title: "Savitribai Phule Univ", line: 0, lineId: "pink", dispatchId: "shivajinagar" },
     {
@@ -142,8 +145,17 @@ const PUNE_METRO_STATIONS: MapStationDef[][] = [
       interchangeLines: ["pink", "purple"],
       pinAt: "shivajinagar",
     },
+    {
+      id: "civil-court",
+      title: "Civil Court",
+      line: 0,
+      lineId: "pink",
+      dispatchId: "shivajinagar",
+      interchangeLines: ["pink", "purple", "aqua"],
+      pinAt: "civil-court",
+    },
   ],
-  // Line 1 Purple (8 stations, sharing Shivajinagar & Civil Court interchanges)
+  // Line 1 Purple (PCMC -> Shivajinagar -> Civil Court -> Mandai -> Swargate)
   [
     { id: "purple-pcmc", title: "PCMC", line: 1, lineId: "purple", dispatchId: "shivajinagar" },
     { id: "purple-nashik-phata", title: "Nashik Phata", line: 1, lineId: "purple", dispatchId: "shivajinagar" },
@@ -159,18 +171,18 @@ const PUNE_METRO_STATIONS: MapStationDef[][] = [
       isSecondaryInterchange: true,
     },
     {
-      id: "civil-court",
+      id: "purple-civil-court",
       title: "Civil Court",
       line: 1,
       lineId: "purple",
       dispatchId: "shivajinagar",
-      interchangeLines: ["purple", "aqua"],
       pinAt: "civil-court",
+      isSecondaryInterchange: true,
     },
     { id: "purple-mandai", title: "Mandai", line: 1, lineId: "purple", dispatchId: "swargate" },
     { id: "swargate", title: "Swargate", line: 1, lineId: "purple", dispatchId: "swargate", isHub: true },
   ],
-  // Line 2 Aqua (8 stations, sharing Civil Court interchange)
+  // Line 2 Aqua (Vanaz -> Civil Court -> Pune Station -> Kalyani Nagar -> Ramwadi)
   [
     { id: "vanaz", title: "Vanaz", line: 2, lineId: "aqua", dispatchId: "vanaz", isHub: true },
     { id: "aqua-ideal-colony", title: "Ideal Colony", line: 2, lineId: "aqua", dispatchId: "vanaz" },
@@ -1278,13 +1290,10 @@ export const MetroMap: React.FC<MetroMapProps> = ({
               );
             })}
 
-            {/* Dual-Line Interchange Rings (Shivajinagar & Civil Court) rendered once on top */}
+            {/* Multi-Line Interchange Rings (Shivajinagar & Civil Court) rendered once on top */}
             {interchangeGeos.map((st) => {
-              const [lineA, lineB] = st.station.interchangeLines!;
-              const colorA = METRO_LINES[lineA].color;
-              const colorB = METRO_LINES[lineB].color;
-              const dim =
-                focusedLineId !== null && focusedLineId !== lineA && focusedLineId !== lineB;
+              const linesAtStop = st.station.interchangeLines!;
+              const dim = focusedLineId !== null && !linesAtStop.includes(focusedLineId);
               const isSelected =
                 selectedMapNodeId === st.id ||
                 (!selectedMapNodeId && st.station.dispatchId === activeStationId);
@@ -1294,15 +1303,14 @@ export const MetroMap: React.FC<MetroMapProps> = ({
               const hubState = stationById[st.station.dispatchId];
               const sev: SeverityLevel =
                 hubState?.feeder_bus.held_for_train ? "optimal" : hubState?.surge_level ?? "optimal";
+              const count = linesAtStop.length;
 
               return (
                 <g
                   key={`interchange-${st.id}`}
                   transform={`translate(${round(st.x)} ${round(st.y)})`}
-                  style={{
-                    opacity: dim ? 0.25 : 1,
-                    transition: reduced ? undefined : "opacity 200ms cubic-bezier(0.2, 0, 0, 1)",
-                  }}
+                  className={reduced ? undefined : "transition-opacity duration-200"}
+                  style={{ opacity: dim ? 0.25 : 1 }}
                 >
                   <circle
                     ref={(node) => {
@@ -1310,28 +1318,32 @@ export const MetroMap: React.FC<MetroMapProps> = ({
                     }}
                     r={rOuter}
                     fill="none"
-                    stroke={colorA}
+                    stroke={METRO_LINES[linesAtStop[0]!].color}
                     strokeWidth={3 * ink}
                     opacity={0}
                     style={{ transformBox: "fill-box", transformOrigin: "center" }}
                   />
                   {/* White backdrop */}
                   <circle r={rOuter + 2 * ink} fill="#FFFFFF" />
-                  {/* Dual-line split ring (left half lineA, right half lineB) */}
-                  <path
-                    d={`M 0 ${-rOuter} A ${rOuter} ${rOuter} 0 0 0 0 ${rOuter}`}
-                    fill="none"
-                    stroke={colorA}
-                    strokeWidth={(on ? 5 : 4) * ink}
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d={`M 0 ${-rOuter} A ${rOuter} ${rOuter} 0 0 1 0 ${rOuter}`}
-                    fill="none"
-                    stroke={colorB}
-                    strokeWidth={(on ? 5 : 4) * ink}
-                    strokeLinecap="round"
-                  />
+                  {/* Equal-arc multi-line interchange segments */}
+                  {linesAtStop.map((lid, idx) => {
+                    const a0 = -Math.PI / 2 + (idx * 2 * Math.PI) / count;
+                    const a1 = -Math.PI / 2 + ((idx + 1) * 2 * Math.PI) / count;
+                    const x0 = Math.cos(a0) * rOuter;
+                    const y0 = Math.sin(a0) * rOuter;
+                    const x1 = Math.cos(a1) * rOuter;
+                    const y1 = Math.sin(a1) * rOuter;
+                    return (
+                      <path
+                        key={lid}
+                        d={`M ${round(x0)} ${round(y0)} A ${round(rOuter)} ${round(rOuter)} 0 0 1 ${round(x1)} ${round(y1)}`}
+                        fill="none"
+                        stroke={METRO_LINES[lid].color}
+                        strokeWidth={(on ? 5 : 4) * ink}
+                        strokeLinecap="round"
+                      />
+                    );
+                  })}
                   {/* Inner live status core */}
                   <circle
                     r={4.2 * ink}
@@ -1363,9 +1375,7 @@ export const MetroMap: React.FC<MetroMapProps> = ({
                       : "optimal";
 
                   const dim = st.station.interchangeLines
-                    ? focusedLineId !== null &&
-                      focusedLineId !== st.station.interchangeLines[0] &&
-                      focusedLineId !== st.station.interchangeLines[1]
+                    ? focusedLineId !== null && !st.station.interchangeLines.includes(focusedLineId)
                     : focusedLineId !== null && focusedLineId !== line.lineId;
 
                   const isSelected =
