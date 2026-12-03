@@ -5,7 +5,9 @@ import type { LineId, SeverityLevel, StationState } from "../types/transit";
 interface MetroMapProps {
   stations: StationState[];
   activeStationId: string;
-  onSelectStation: (stationId: string) => void;
+  lineFilter: LineId | "all";
+  onSelectLine: (line: LineId | "all") => void;
+  onSelectStation: (stationId: string, lineId?: LineId) => void;
 }
 
 interface MapStationDef {
@@ -725,6 +727,8 @@ function alignFor(dx: number, dy: number) {
 export const MetroMap: React.FC<MetroMapProps> = ({
   stations,
   activeStationId,
+  lineFilter,
+  onSelectLine,
   onSelectStation,
 }) => {
   const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -736,7 +740,6 @@ export const MetroMap: React.FC<MetroMapProps> = ({
 
   const [size, setSize] = React.useState({ w: 0, h: 0 });
   const [reduced, setReduced] = React.useState(false);
-  const [lineFilter, setLineFilter] = React.useState<LineId | "all">("all");
   const [hoveredId, setHoveredId] = React.useState<string | null>(null);
   const [selectedMapNodeId, setSelectedMapNodeId] = React.useState<string | null>(null);
   const [labelLayout, setLabelLayout] = React.useState<LabelLayout>({});
@@ -1047,7 +1050,7 @@ export const MetroMap: React.FC<MetroMapProps> = ({
       <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={() => setLineFilter("all")}
+          onClick={() => onSelectLine("all")}
           className={`px-3 py-1.5 rounded-full text-[12px] font-medium border transition-colors ${
             lineFilter === "all"
               ? "bg-[#202124] text-white border-[#202124] shadow-xs"
@@ -1063,7 +1066,7 @@ export const MetroMap: React.FC<MetroMapProps> = ({
             <button
               key={lid}
               type="button"
-              onClick={() => setLineFilter(lid)}
+              onClick={() => onSelectLine(lid)}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium border transition-colors ${
                 selected
                   ? "bg-white text-[#202124] border-[#1A73E8] shadow-xs"
@@ -1122,12 +1125,26 @@ export const MetroMap: React.FC<MetroMapProps> = ({
               return (
                 <g
                   key={n}
+                  className={reduced ? undefined : "transition-opacity duration-200"}
                   style={{
                     color: line.color,
                     opacity: dim ? 0.25 : 1,
-                    transition: reduced ? undefined : "opacity 200ms cubic-bezier(0.2, 0, 0, 1)",
                   }}
                 >
+                  {/* Wide clickable track hit target */}
+                  <path
+                    d={line.route.d}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth={34 * ink}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="cursor-pointer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectLine(line.lineId);
+                    }}
+                  />
                   <path
                     d={line.route.d}
                     fill="none"
@@ -1135,6 +1152,7 @@ export const MetroMap: React.FC<MetroMapProps> = ({
                     strokeWidth={22 * ink}
                     strokeLinecap="round"
                     strokeLinejoin="round"
+                    className="pointer-events-none"
                   />
                   <path
                     d={line.route.d}
@@ -1143,6 +1161,11 @@ export const MetroMap: React.FC<MetroMapProps> = ({
                     strokeWidth={14 * ink}
                     strokeLinecap="round"
                     strokeLinejoin="round"
+                    className="cursor-pointer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectLine(line.lineId);
+                    }}
                   />
 
                   {line.roundels.map((p, idx) => (
@@ -1188,7 +1211,7 @@ export const MetroMap: React.FC<MetroMapProps> = ({
 
                       return (
                         <g key={st.id} transform={`translate(${round(st.x)} ${round(st.y)})`}>
-                          {isHighSurge && !reduced && (
+                          {isHighSurge && !reduced && !dim && (
                             <circle
                               r={13 * ink}
                               fill="#D93025"
@@ -1435,7 +1458,17 @@ export const MetroMap: React.FC<MetroMapProps> = ({
                         onClick={(e) => {
                           e.stopPropagation();
                           setSelectedMapNodeId(st.id);
-                          onSelectStation(st.station.dispatchId);
+                          const targetLine: LineId =
+                            st.station.interchangeLines &&
+                            lineFilter !== "all" &&
+                            st.station.interchangeLines.includes(lineFilter)
+                              ? lineFilter
+                              : st.station.interchangeLines?.[0] ?? st.station.lineId;
+                          const targetDispatchId =
+                            st.id === "civil-court" && targetLine === "aqua"
+                              ? "pune-railway-station"
+                              : st.station.dispatchId;
+                          onSelectStation(targetDispatchId, targetLine);
                         }}
                       />
                     </React.Fragment>

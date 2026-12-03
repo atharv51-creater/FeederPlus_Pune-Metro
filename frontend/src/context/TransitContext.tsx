@@ -12,15 +12,24 @@ import type {
   ActiveDriverDispatch,
   AnalyzeFrameResponse,
   DispatchRecommendation,
+  LineId,
   StationState,
   TransitSnapshot,
 } from "../types/transit";
+
+const PRIMARY_STATION_BY_LINE: Record<LineId, string> = {
+  pink: "balewadi",
+  purple: "swargate",
+  aqua: "ramwadi",
+};
 
 interface TransitContextValue {
   stations: StationState[];
   recommendations: DispatchRecommendation[];
   activeStationId: string;
   setActiveStationId: (stationId: string) => void;
+  activeLineFilter: LineId | "all";
+  selectLineFilter: (filter: LineId | "all") => void;
   activeStation: StationState;
   activeDriverStationId: string;
   activeDriverDispatch: ActiveDriverDispatch | null;
@@ -67,6 +76,7 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
     structuredClone(SEEDED_RECOMMENDATIONS)
   );
   const [activeStationId, setActiveStationId] = useState<string>("balewadi");
+  const [activeLineFilter, setActiveLineFilter] = useState<LineId | "all">("pink");
   const [activeDriverStationId, setActiveDriverStationId] = useState<string>("balewadi");
   const [activeDriverDispatch, setActiveDriverDispatch] = useState<ActiveDriverDispatch | null>(null);
   const [latestAnalysis, setLatestAnalysis] = useState<AnalyzeFrameResponse | null>(null);
@@ -75,11 +85,15 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [lastSyncAt, setLastSyncAt] = useState<string>(() => new Date().toISOString());
 
   const channelRef = useRef<BroadcastChannel | null>(null);
+  const lastBackendSyncRef = useRef<string | null>(null);
 
   const applySnapshot = useCallback((snap: TransitSnapshot) => {
     setStations(snap.stations);
     setRecommendations(snap.recommendations);
-    setActiveDriverStationId(snap.active_driver_station_id);
+    if (lastBackendSyncRef.current !== null && lastBackendSyncRef.current !== snap.last_sync_at) {
+      setActiveDriverStationId(snap.active_driver_station_id);
+    }
+    lastBackendSyncRef.current = snap.last_sync_at;
     setActiveDriverDispatch(snap.active_driver_dispatch);
     setLastSyncAt(snap.last_sync_at);
   }, []);
@@ -126,9 +140,29 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
   }, [applySnapshot]);
 
+  const selectStationSynced = useCallback((stationId: string) => {
+    setActiveStationId(stationId);
+    setActiveDriverStationId(stationId);
+  }, []);
+
   const activeStation = useMemo(() => {
     return stations.find((s) => s.id === activeStationId) ?? stations[0];
   }, [stations, activeStationId]);
+
+  const selectLineFilter = useCallback(
+    (filter: LineId | "all") => {
+      setActiveLineFilter(filter);
+      if (filter !== "all") {
+        const current = stations.find((s) => s.id === activeStationId);
+        if (!current || current.line_id !== filter) {
+          const nextStationId = PRIMARY_STATION_BY_LINE[filter];
+          setActiveStationId(nextStationId);
+          setActiveDriverStationId(nextStationId);
+        }
+      }
+    },
+    [stations, activeStationId]
+  );
 
   const runFrameAnalysis = useCallback(
     async (stationId: string, file?: File, simulate = false) => {
@@ -144,6 +178,9 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setLatestAnalysis(result);
         setActiveStationId(stationId);
         setActiveDriverStationId(stationId);
+        if (activeLineFilter !== "all" && target.line_id !== activeLineFilter) {
+          setActiveLineFilter(target.line_id);
+        }
 
         const nextStations = stations.map((s) =>
           s.id === stationId
@@ -180,7 +217,7 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setIsAnalyzing(false);
       }
     },
-    [stations, recommendations, activeDriverDispatch, broadcastSnapshot]
+    [stations, recommendations, activeDriverDispatch, activeLineFilter, broadcastSnapshot]
   );
 
   const handleDispatchDecision = useCallback(
@@ -403,7 +440,9 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
     stations,
     recommendations,
     activeStationId,
-    setActiveStationId,
+    setActiveStationId: selectStationSynced,
+    activeLineFilter,
+    selectLineFilter,
     activeStation,
     activeDriverStationId,
     activeDriverDispatch,

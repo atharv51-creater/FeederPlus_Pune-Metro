@@ -31,6 +31,8 @@ export const DispatcherView: React.FC = () => {
     recommendations,
     activeStationId,
     setActiveStationId,
+    activeLineFilter,
+    selectLineFilter,
     activeStation,
     latestAnalysis,
     isAnalyzing,
@@ -44,8 +46,9 @@ export const DispatcherView: React.FC = () => {
   const visibleRecommendations = useMemo(() => {
     return recommendations
       .filter((r) => r.status !== "dismissed")
+      .filter((r) => activeLineFilter === "all" || r.line_id === activeLineFilter)
       .sort((a, b) => Number(b.station_id === activeStationId) - Number(a.station_id === activeStationId));
-  }, [recommendations, activeStationId]);
+  }, [recommendations, activeLineFilter, activeStationId]);
 
   const sortedSplits = useMemo(() => {
     return Object.entries(activeStation.destination_splits).sort((a, b) => b[1] - a[1]);
@@ -70,7 +73,14 @@ export const DispatcherView: React.FC = () => {
         <MetroMap
           stations={stations}
           activeStationId={activeStationId}
-          onSelectStation={setActiveStationId}
+          lineFilter={activeLineFilter}
+          onSelectLine={selectLineFilter}
+          onSelectStation={(stationId, lineId) => {
+            if (lineId && activeLineFilter !== lineId) {
+              selectLineFilter(lineId);
+            }
+            setActiveStationId(stationId);
+          }}
         />
       </section>
 
@@ -79,11 +89,24 @@ export const DispatcherView: React.FC = () => {
         {/* Clean Header + 2-Button Top Bar + QR Icon */}
         <div className="bg-white border-b border-[#E0E3E7] p-5 space-y-5 shrink-0">
           <div className="flex items-center justify-between gap-3">
-            <div>
-              <h1 className="font-display text-[20px] font-semibold tracking-tight text-[#202124]">
-                Live Action Rail
-              </h1>
-              <p className="text-[13px] text-[#5F6368] mt-0.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="font-display text-[20px] font-semibold tracking-tight text-[#202124]">
+                  Live Action Rail
+                </h1>
+                {activeLineFilter !== "all" ? (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${METRO_LINES[activeLineFilter].pillBg} ${METRO_LINES[activeLineFilter].pillText}`}
+                  >
+                    {METRO_LINES[activeLineFilter].name}
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full bg-[#F1F3F4] text-[11px] font-medium text-[#5F6368]">
+                    All Lines
+                  </span>
+                )}
+              </div>
+              <p className="text-[13px] text-[#5F6368] mt-0.5 truncate">
                 {activeStation.name} · Next train in{" "}
                 <span className="tabular-nums font-medium text-[#202124]">
                   {activeStation.next_train_eta_min} min
