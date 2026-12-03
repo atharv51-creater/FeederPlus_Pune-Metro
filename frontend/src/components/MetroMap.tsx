@@ -15,11 +15,6 @@ interface MapStationDef {
   title: string;
   line: number;
   lineId: LineId;
-  dispatchId: string;
-  isHub?: boolean;
-  interchangeLines?: LineId[];
-  pinAt?: "shivajinagar" | "civil-court";
-  isSecondaryInterchange?: boolean;
 }
 
 type Pt = { x: number; y: number };
@@ -62,6 +57,7 @@ type Geometry = {
   w: number;
   h: number;
   lines: LineGeo[];
+  crossings: Pt[];
   byId: Record<string, StationGeo>;
 };
 
@@ -82,124 +78,65 @@ type LabelLayout = Record<string, { spot: number; sx: number; sy: number }>;
 const VIEW = { landscape: { w: 1200, h: 560 }, portrait: { w: 560, h: 900 } };
 const PORTRAIT_BELOW = 480;
 const CORNER = 42;
-const CLEAR_OF_STATION = 58;
-const MIN_STATION_GAP = 68;
-const TRAIN_SPEED = 68;
+const CLEAR_OF_CROSSING = 48;
+const CLEAR_OF_STATION = 64;
+const MIN_STATION_GAP = 72;
+const TRAIN_SPEED = 64;
 const DWELL_MS = 1100;
 const FIRST_STOP = [3, 1, 2];
 const FIRST_ARRIVAL = [0.6, 2.4, 4.2];
-const TOOLTIP_W = 228;
+const TOOLTIP_W = 240;
 
-// Octilinear 0° / 45° / 90° tracks spanning full canvas width:
-// - Line 3 Pink: Hinjawadi Ph 3 (west) -> Balewadi -> Baner -> SPPU -> Shivajinagar -> Civil Court
-// - Line 1 Purple: PCMC (north) -> Shivajinagar -> Civil Court -> Mandai -> Swargate (south)
-// - Line 2 Aqua: Vanaz (south-west) -> Civil Court -> Pune Station -> Ramwadi (north-east)
+// Exact MetroMapGallery 3-line octilinear tracks spanning full canvas (90 -> 1110)
 const LANDSCAPE_TRACKS: number[][] = [
-  [60, 380, 360, 380, 540, 200, 860, 200, 940, 280], // Line 3 Pink
-  [250, 80, 740, 80, 940, 280, 940, 495], // Line 1 Purple
-  [60, 470, 580, 470, 770, 280, 940, 280, 1140, 80], // Line 2 Aqua
+  [90, 330, 400, 330, 530, 200, 1110, 200], // Line 3 Pink
+  [90, 110, 590, 110, 860, 380, 1110, 380], // Line 1 Purple
+  [90, 450, 560, 450, 890, 120, 1110, 120], // Line 2 Aqua
 ];
 
 const PORTRAIT_TRACKS: number[][] = [
-  [100, 45, 100, 360, 260, 520, 260, 595], // Line 3 Pink
-  [430, 50, 430, 350, 260, 520, 260, 845], // Line 1 Purple
-  [65, 760, 65, 595, 360, 595, 485, 470, 485, 180], // Line 2 Aqua
+  [250, 80, 250, 270, 330, 350, 330, 830],
+  [470, 80, 470, 420, 110, 780, 110, 840],
+  [90, 80, 90, 430, 480, 820, 480, 850],
 ];
 
-const INTERCHANGE_PTS: Record<Orientation, { shivajinagar: Pt; "civil-court": Pt }> = {
-  landscape: {
-    shivajinagar: { x: 860, y: 200 },
-    "civil-court": { x: 940, y: 280 },
-  },
-  portrait: {
-    shivajinagar: { x: 260, y: 520 },
-    "civil-court": { x: 260, y: 595 },
-  },
-};
-
-const LINE_ORDER_META: { index: number; lineId: LineId }[] = [
-  { index: 0, lineId: "pink" },
-  { index: 1, lineId: "purple" },
-  { index: 2, lineId: "aqua" },
+const LINE_ORDER_META: { index: number; lineId: LineId; badge: string }[] = [
+  { index: 0, lineId: "pink", badge: "3" },
+  { index: 1, lineId: "purple", badge: "1" },
+  { index: 2, lineId: "aqua", badge: "2" },
 ];
 
+// 24 real Pune Metro stations (8 per line), each mapped 1:1 to a live backend station
 const PUNE_METRO_STATIONS: MapStationDef[][] = [
-  // Line 3 Pink (Real corridor: Hinjawadi Ph 3 -> Shivajinagar -> Civil Court)
   [
-    { id: "pink-hinjawadi-ph3", title: "Hinjawadi Ph 3", line: 0, lineId: "pink", dispatchId: "hinjawadi-phase-2" },
-    { id: "pink-quadron", title: "Quadron", line: 0, lineId: "pink", dispatchId: "hinjawadi-phase-2" },
-    { id: "hinjawadi-phase-2", title: "Hinjawadi Ph 2", line: 0, lineId: "pink", dispatchId: "hinjawadi-phase-2", isHub: true },
-    { id: "pink-wipro-circle", title: "Wipro Circle", line: 0, lineId: "pink", dispatchId: "hinjawadi-phase-2" },
-    { id: "wakad-chowk", title: "Wakad Chowk", line: 0, lineId: "pink", dispatchId: "wakad-chowk", isHub: true },
-    { id: "balewadi", title: "Balewadi", line: 0, lineId: "pink", dispatchId: "balewadi", isHub: true },
-    { id: "pink-balewadi-phata", title: "Balewadi Phata", line: 0, lineId: "pink", dispatchId: "balewadi" },
-    { id: "pink-baner", title: "Baner", line: 0, lineId: "pink", dispatchId: "balewadi" },
-    { id: "pink-sppu", title: "Savitribai Phule Univ", line: 0, lineId: "pink", dispatchId: "shivajinagar" },
-    {
-      id: "shivajinagar",
-      title: "Shivajinagar",
-      line: 0,
-      lineId: "pink",
-      dispatchId: "shivajinagar",
-      isHub: true,
-      interchangeLines: ["pink", "purple"],
-      pinAt: "shivajinagar",
-    },
-    {
-      id: "civil-court",
-      title: "Civil Court",
-      line: 0,
-      lineId: "pink",
-      dispatchId: "shivajinagar",
-      interchangeLines: ["pink", "purple", "aqua"],
-      pinAt: "civil-court",
-    },
+    { id: "hinjawadi-ph3", title: "Hinjawadi Ph 3", line: 0, lineId: "pink" },
+    { id: "hinjawadi-phase-2", title: "Hinjawadi Ph 2", line: 0, lineId: "pink" },
+    { id: "wipro-circle", title: "Wipro Circle", line: 0, lineId: "pink" },
+    { id: "wakad-chowk", title: "Wakad Chowk", line: 0, lineId: "pink" },
+    { id: "balewadi", title: "Balewadi", line: 0, lineId: "pink" },
+    { id: "baner", title: "Baner", line: 0, lineId: "pink" },
+    { id: "sppu", title: "Savitribai Phule Univ", line: 0, lineId: "pink" },
+    { id: "shivajinagar", title: "Shivajinagar", line: 0, lineId: "pink" },
   ],
-  // Line 1 Purple (PCMC -> Shivajinagar -> Civil Court -> Mandai -> Swargate)
   [
-    { id: "purple-pcmc", title: "PCMC", line: 1, lineId: "purple", dispatchId: "shivajinagar" },
-    { id: "purple-nashik-phata", title: "Nashik Phata", line: 1, lineId: "purple", dispatchId: "shivajinagar" },
-    { id: "purple-dapodi", title: "Dapodi", line: 1, lineId: "purple", dispatchId: "shivajinagar" },
-    { id: "purple-bopodi", title: "Bopodi", line: 1, lineId: "purple", dispatchId: "shivajinagar" },
-    {
-      id: "purple-shivajinagar",
-      title: "Shivajinagar",
-      line: 1,
-      lineId: "purple",
-      dispatchId: "shivajinagar",
-      pinAt: "shivajinagar",
-      isSecondaryInterchange: true,
-    },
-    {
-      id: "purple-civil-court",
-      title: "Civil Court",
-      line: 1,
-      lineId: "purple",
-      dispatchId: "shivajinagar",
-      pinAt: "civil-court",
-      isSecondaryInterchange: true,
-    },
-    { id: "purple-mandai", title: "Mandai", line: 1, lineId: "purple", dispatchId: "swargate" },
-    { id: "swargate", title: "Swargate", line: 1, lineId: "purple", dispatchId: "swargate", isHub: true },
+    { id: "pcmc", title: "PCMC", line: 1, lineId: "purple" },
+    { id: "nashik-phata", title: "Nashik Phata", line: 1, lineId: "purple" },
+    { id: "dapodi", title: "Dapodi", line: 1, lineId: "purple" },
+    { id: "bopodi", title: "Bopodi", line: 1, lineId: "purple" },
+    { id: "khadki", title: "Khadki", line: 1, lineId: "purple" },
+    { id: "civil-court", title: "Civil Court", line: 1, lineId: "purple" },
+    { id: "mandai", title: "Mandai", line: 1, lineId: "purple" },
+    { id: "swargate", title: "Swargate", line: 1, lineId: "purple" },
   ],
-  // Line 2 Aqua (Vanaz -> Civil Court -> Pune Station -> Kalyani Nagar -> Ramwadi)
   [
-    { id: "vanaz", title: "Vanaz", line: 2, lineId: "aqua", dispatchId: "vanaz", isHub: true },
-    { id: "aqua-ideal-colony", title: "Ideal Colony", line: 2, lineId: "aqua", dispatchId: "vanaz" },
-    { id: "aqua-nal-stop", title: "Nal Stop", line: 2, lineId: "aqua", dispatchId: "vanaz" },
-    { id: "aqua-deccan", title: "Deccan Gymkhana", line: 2, lineId: "aqua", dispatchId: "vanaz" },
-    {
-      id: "aqua-civil-court",
-      title: "Civil Court",
-      line: 2,
-      lineId: "aqua",
-      dispatchId: "pune-railway-station",
-      pinAt: "civil-court",
-      isSecondaryInterchange: true,
-    },
-    { id: "pune-railway-station", title: "Pune Station", line: 2, lineId: "aqua", dispatchId: "pune-railway-station", isHub: true },
-    { id: "aqua-kalyani-nagar", title: "Kalyani Nagar", line: 2, lineId: "aqua", dispatchId: "ramwadi" },
-    { id: "ramwadi", title: "Ramwadi", line: 2, lineId: "aqua", dispatchId: "ramwadi", isHub: true },
+    { id: "vanaz", title: "Vanaz", line: 2, lineId: "aqua" },
+    { id: "ideal-colony", title: "Ideal Colony", line: 2, lineId: "aqua" },
+    { id: "nal-stop", title: "Nal Stop", line: 2, lineId: "aqua" },
+    { id: "deccan-gymkhana", title: "Deccan Gymkhana", line: 2, lineId: "aqua" },
+    { id: "pune-railway-station", title: "Pune Station", line: 2, lineId: "aqua" },
+    { id: "ruby-hall-clinic", title: "Ruby Hall Clinic", line: 2, lineId: "aqua" },
+    { id: "kalyani-nagar", title: "Kalyani Nagar", line: 2, lineId: "aqua" },
+    { id: "ramwadi", title: "Ramwadi", line: 2, lineId: "aqua" },
   ],
 ];
 
@@ -329,7 +266,7 @@ function pointAt(route: Route, at: number) {
 function along(route: Route, target: Pt) {
   let best = 0;
   let bestDist = Infinity;
-  for (let at = 0; at <= route.length; at += 2) {
+  for (let at = 0; at <= route.length; at += 3) {
     const d = distance(pointAt(route, at), target);
     if (d < bestDist) {
       bestDist = d;
@@ -337,6 +274,19 @@ function along(route: Route, target: Pt) {
     }
   }
   return best;
+}
+
+function intersect(a: Pt, b: Pt, c: Pt, d: Pt) {
+  const rx = b.x - a.x;
+  const ry = b.y - a.y;
+  const sx = d.x - c.x;
+  const sy = d.y - c.y;
+  const den = rx * sy - ry * sx;
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / den;
+  const u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / den;
+  if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+  return { x: a.x + rx * t, y: a.y + ry * t };
 }
 
 function segmentDistance(p: Pt, a: Pt, b: Pt) {
@@ -355,36 +305,29 @@ function snap(x: number, y: number) {
   };
 }
 
-function computeAnchoredDistances(route: Route, stations: MapStationDef[], orientation: Orientation): number[] {
-  const anchors = new Map<number, number>();
-  stations.forEach((st, idx) => {
-    if (st.pinAt) {
-      anchors.set(idx, along(route, INTERCHANGE_PTS[orientation][st.pinAt]));
-    }
-  });
-  anchors.set(0, 0);
-  anchors.set(stations.length - 1, route.length);
-
-  const sortedAnchorIdxs = Array.from(anchors.keys()).sort((a, b) => a - b);
-  const distances = new Array<number>(stations.length).fill(0);
-
-  for (let s = 0; s < sortedAnchorIdxs.length - 1; s++) {
-    const i0 = sortedAnchorIdxs[s]!;
-    const i1 = sortedAnchorIdxs[s + 1]!;
-    const d0 = anchors.get(i0)!;
-    const d1 = anchors.get(i1)!;
-    const span = i1 - i0;
-    for (let k = i0; k <= i1; k++) {
-      distances[k] = d0 + ((d1 - d0) * (k - i0)) / span;
-    }
-  }
-  return distances;
-}
-
 function buildGeometry(orientation: Orientation): Geometry {
   const view = VIEW[orientation];
   const tracks = orientation === "portrait" ? PORTRAIT_TRACKS : LANDSCAPE_TRACKS;
   const routes = PUNE_METRO_STATIONS.map((_, n) => buildRoute(toPoints(tracks[n] ?? []), CORNER));
+  const polylines = routes.map((r) => r.points);
+  const crossings: Pt[] = [];
+  const crossingsOn = routes.map(() => [] as number[]);
+
+  for (let i = 0; i < polylines.length; i++) {
+    for (let j = i + 1; j < polylines.length; j++) {
+      const pa = polylines[i]!;
+      const pb = polylines[j]!;
+      for (let a = 0; a + 1 < pa.length; a++) {
+        for (let b = 0; b + 1 < pb.length; b++) {
+          const hit = intersect(pa[a]!, pa[a + 1]!, pb[b]!, pb[b + 1]!);
+          if (!hit) continue;
+          crossings.push(hit);
+          crossingsOn[i]!.push(along(routes[i]!, hit));
+          crossingsOn[j]!.push(along(routes[j]!, hit));
+        }
+      }
+    }
+  }
 
   const placed: Pt[] = [];
   const byId: Record<string, StationGeo> = {};
@@ -393,35 +336,35 @@ function buildGeometry(orientation: Orientation): Geometry {
     const route = routes[n]!;
     const count = stations.length;
     const length = route.length;
-    const distances = computeAnchoredDistances(route, stations, orientation);
+    const spacing = count > 1 ? length / (count - 1) : length;
 
-    // Ensure non-pinned stations stay clear of already placed stations on other lines
-    for (let k = 1; k < count - 1; k++) {
-      const st = stations[k]!;
-      if (st.pinAt) continue;
-      const base = distances[k]!;
-      const prevD = distances[k - 1]!;
-      const nextD = distances[k + 1]!;
-      const ok = (at: number) => {
-        const p = pointAt(route, at);
-        return (
-          at - prevD >= MIN_STATION_GAP * 0.7 &&
-          nextD - at >= MIN_STATION_GAP * 0.7 &&
-          placed.every((other) => distance(other, p) >= CLEAR_OF_STATION)
-        );
-      };
-      if (!ok(base)) {
-        for (let step = 6; step <= 48; step += 6) {
-          if (ok(base + step)) {
-            distances[k] = base + step;
+    const ok = (at: number, previous: number | undefined) => {
+      const p = pointAt(route, at);
+      return (
+        (crossingsOn[n] ?? []).every((c) => Math.abs(c - at) >= CLEAR_OF_CROSSING) &&
+        placed.every((other) => distance(other, p) >= CLEAR_OF_STATION) &&
+        (previous === undefined || at - previous >= Math.min(MIN_STATION_GAP, spacing * 0.6))
+      );
+    };
+
+    const distances: number[] = [];
+    for (let k = 0; k < count; k++) {
+      const base = count === 1 ? length / 2 : (length * k) / (count - 1);
+      let at = base;
+      const previous = distances[k - 1];
+      if (k > 0 && k < count - 1 && !ok(base, previous)) {
+        for (let step = 6; step <= spacing * 0.42; step += 6) {
+          if (ok(base + step, previous)) {
+            at = base + step;
             break;
           }
-          if (ok(base - step)) {
-            distances[k] = base - step;
+          if (ok(base - step, previous)) {
+            at = base - step;
             break;
           }
         }
       }
+      distances.push(at);
     }
 
     const start = pointAt(route, 0);
@@ -432,11 +375,9 @@ function buildGeometry(orientation: Orientation): Geometry {
     const geos: StationGeo[] = stations.map((station, k) => {
       const at = distances[k] ?? 0;
       const p = pointAt(route, at);
-      if (!station.isSecondaryInterchange) {
-        placed.push(p);
-      }
+      placed.push(p);
       const normal = snap(-Math.sin(p.angle), Math.cos(p.angle));
-      const terminus = count > 1 && (k === 0 || k === count - 1) && !station.interchangeLines;
+      const terminus = count > 1 && (k === 0 || k === count - 1);
       const outward = k === 0 ? outStart : outEnd;
       const out = terminus && Math.abs(outward.y) > 0.7 ? outward : null;
       return {
@@ -457,12 +398,11 @@ function buildGeometry(orientation: Orientation): Geometry {
       };
     });
 
-    // Only place line roundels on outer non-interchange termini
     const roundels = [
-      { x: start.x + outStart.x * 40, y: start.y + outStart.y * 40, skip: Boolean(stations[0]?.interchangeLines) || Math.abs(outStart.y) > 0.7 },
-      { x: end.x + outEnd.x * 40, y: end.y + outEnd.y * 40, skip: Boolean(stations[count - 1]?.interchangeLines) || Math.abs(outEnd.y) > 0.7 },
+      { x: start.x + outStart.x * 40, y: start.y + outStart.y * 40, vertical: Math.abs(outStart.y) > 0.7 },
+      { x: end.x + outEnd.x * 40, y: end.y + outEnd.y * 40, vertical: Math.abs(outEnd.y) > 0.7 },
     ]
-      .filter((r) => !r.skip)
+      .filter((r) => !r.vertical)
       .map(({ x, y }) => ({ x, y }));
 
     const meta = LINE_ORDER_META[n]!;
@@ -479,33 +419,31 @@ function buildGeometry(orientation: Orientation): Geometry {
     };
   });
 
-  // Side-alternating label clearance check (skip secondary interchange duplicates)
+  // Side-alternating label clearance check
   for (const line of lineGeos) {
     for (const st of line.stations) {
-      if (!st.station.isSecondaryInterchange) {
-        const clearance = (side: Side) => {
-          const probe = { x: st.x + st.nx * side * 34, y: st.y + st.ny * side * 34 };
-          let min = Infinity;
-          for (const other of lineGeos) {
-            if (other === line) continue;
-            const pts = other.route.points;
-            for (let i = 0; i + 1 < pts.length; i++) {
-              min = Math.min(min, segmentDistance(probe, pts[i]!, pts[i + 1]!));
-            }
+      const clearance = (side: Side) => {
+        const probe = { x: st.x + st.nx * side * 34, y: st.y + st.ny * side * 34 };
+        let min = Infinity;
+        for (const other of lineGeos) {
+          if (other === line) continue;
+          const pts = other.route.points;
+          for (let i = 0; i + 1 < pts.length; i++) {
+            min = Math.min(min, segmentDistance(probe, pts[i]!, pts[i + 1]!));
           }
-          const edge = Math.min(probe.x, view.w - probe.x, probe.y, view.h - probe.y);
-          return Math.min(min, edge + 20);
-        };
-        const mine = clearance(st.side);
-        if (mine < 30 && clearance((-st.side) as Side) > mine) {
-          st.side = (-st.side) as Side;
         }
+        const edge = Math.min(probe.x, view.w - probe.x, probe.y, view.h - probe.y);
+        return Math.min(min, edge + 20);
+      };
+      const mine = clearance(st.side);
+      if (mine < 30 && clearance((-st.side) as Side) > mine) {
+        st.side = (-st.side) as Side;
       }
       byId[st.id] = st;
     }
   }
 
-  return { orientation, w: view.w, h: view.h, lines: lineGeos, byId };
+  return { orientation, w: view.w, h: view.h, lines: lineGeos, crossings, byId };
 }
 
 function profile(length: number, speed: number, accel: number) {
@@ -710,15 +648,7 @@ function boundsFor(stage: HTMLElement): Box[] {
 }
 
 function labelSpots(st: StationGeo, ink: number): LabelSpot[] {
-  const offset = (st.station.interchangeLines ? 13 : 9) * ink + 8;
-  if (st.station.interchangeLines) {
-    return [
-      { dx: -0.707, dy: 0.707, offset, chip: false },
-      { dx: 0.707, dy: -0.707, offset, chip: false },
-      { dx: -1, dy: 0, offset, chip: false },
-      { dx: 1, dy: 0, offset, chip: false },
-    ];
-  }
+  const offset = 9 * ink + 8;
   if (st.out) return [{ dx: st.out.x, dy: st.out.y, offset: offset + 2, chip: true }];
   return [
     { dx: st.nx * st.side, dy: st.ny * st.side, offset, chip: false },
@@ -753,7 +683,6 @@ export const MetroMap: React.FC<MetroMapProps> = ({
   const [size, setSize] = React.useState({ w: 0, h: 0 });
   const [reduced, setReduced] = React.useState(false);
   const [hoveredId, setHoveredId] = React.useState<string | null>(null);
-  const [selectedMapNodeId, setSelectedMapNodeId] = React.useState<string | null>(null);
   const [labelLayout, setLabelLayout] = React.useState<LabelLayout>({});
 
   const stationById = React.useMemo(() => {
@@ -773,19 +702,6 @@ export const MetroMap: React.FC<MetroMapProps> = ({
 
   const liveRef = React.useRef({ reduced, geometry });
   liveRef.current = { reduced, geometry };
-
-  // Sync external activeStationId changes (e.g. clicking a recommendation card in the Action Rail)
-  React.useEffect(() => {
-    if (selectedMapNodeId) {
-      const node = geometry.byId[selectedMapNodeId];
-      if (node && node.station.dispatchId === activeStationId) {
-        return;
-      }
-    }
-    if (geometry.byId[activeStationId]) {
-      setSelectedMapNodeId(activeStationId);
-    }
-  }, [activeStationId, geometry.byId, selectedMapNodeId]);
 
   React.useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -825,13 +741,7 @@ export const MetroMap: React.FC<MetroMapProps> = ({
   const arrive = React.useCallback((n: number, index: number) => {
     const st = liveRef.current.geometry.lines[n]?.stations[index];
     if (!st || liveRef.current.reduced) return;
-    const pulseTargetId =
-      st.station.pinAt === "shivajinagar"
-        ? "shivajinagar"
-        : st.station.pinAt === "civil-court"
-        ? "civil-court"
-        : st.id;
-    const pulse = pulseRefs.current[pulseTargetId];
+    const pulse = pulseRefs.current[st.id];
     pulse?.animate(
       [
         { transform: "scale(1)", opacity: 0.7 },
@@ -909,7 +819,7 @@ export const MetroMap: React.FC<MetroMapProps> = ({
     };
   }, [geometry, reduced, paintTrain, arrive]);
 
-  // Zero-overlap bounding-box label solver (excluding secondary interchange duplicates)
+  // Zero-overlap bounding-box label solver
   React.useLayoutEffect(() => {
     const stage = stageRef.current;
     if (!stage || !size.w || !size.h) return;
@@ -921,9 +831,7 @@ export const MetroMap: React.FC<MetroMapProps> = ({
       const ky = size.h / geometry.h;
       const dotR = Math.max(5, 9 * ink * kx) + 2;
       const half = (14 * ink * kx) / 2 + 1;
-      const allStations = geometry.lines
-        .flatMap((line) => line.stations)
-        .filter((st) => !st.station.isSecondaryInterchange);
+      const allStations = geometry.lines.flatMap((line) => line.stations);
 
       const dots = allStations.map((st) => ({
         id: st.id,
@@ -940,8 +848,7 @@ export const MetroMap: React.FC<MetroMapProps> = ({
 
       const order = [...allStations].sort(
         (a, b) =>
-          Number(Boolean(b.station.interchangeLines)) - Number(Boolean(a.station.interchangeLines)) ||
-          Number(Boolean(b.station.isHub)) - Number(Boolean(a.station.isHub)) ||
+          Number(b.id === activeStationId) - Number(a.id === activeStationId) ||
           Number(b.terminus) - Number(a.terminus) ||
           a.line - b.line ||
           a.index - b.index
@@ -1004,7 +911,7 @@ export const MetroMap: React.FC<MetroMapProps> = ({
             break;
           }
         }
-        if (!pick && (st.terminus || st.station.isHub || st.station.interchangeLines)) {
+        if (!pick && st.terminus) {
           pick = { i: 0, ...boxFor(spots[0]!, 0) };
         }
         if (pick) placedBoxes.push(pick.box);
@@ -1035,8 +942,6 @@ export const MetroMap: React.FC<MetroMapProps> = ({
   }, [geometry, size.w, size.h, ink, stations, activeStationId]);
 
   const hoveredGeo = hoveredId ? geometry.byId[hoveredId] ?? null : null;
-
-  // Dim other lines ONLY when a single-line filter pill is explicitly active
   const focusedLineId: LineId | null = lineFilter !== "all" ? lineFilter : null;
 
   const lineOrder = geometry.lines
@@ -1046,12 +951,6 @@ export const MetroMap: React.FC<MetroMapProps> = ({
   const kx = size.w ? size.w / geometry.w : 0;
   const ky = size.h ? size.h / geometry.h : 0;
   const labelSize = clamp(8.5 + 3.2 * scale, 10, 12.5);
-
-  const interchangeGeos = React.useMemo(() => {
-    return geometry.lines
-      .flatMap((line) => line.stations)
-      .filter((st) => Boolean(st.station.interchangeLines));
-  }, [geometry]);
 
   return (
     <div
@@ -1130,10 +1029,11 @@ export const MetroMap: React.FC<MetroMapProps> = ({
               opacity={0.07}
             />
 
-            {/* Lines, Roundels, Regular Station Rings & Animated Trains */}
+            {/* Lines, Both-End Roundels, Station Rings & Animated Trains */}
             {lineOrder.map((n) => {
               const line = geometry.lines[n]!;
               const dim = focusedLineId !== null && focusedLineId !== line.lineId;
+              const badgeNum = LINE_ORDER_META[n]?.badge ?? `${n + 1}`;
               return (
                 <g
                   key={n}
@@ -1195,65 +1095,67 @@ export const MetroMap: React.FC<MetroMapProps> = ({
                         fontWeight={700}
                         fill="#202124"
                       >
-                        {line.lineId === "pink" ? "3" : line.lineId === "purple" ? "1" : "2"}
+                        {badgeNum}
                       </text>
                     </g>
                   ))}
 
-                  {/* Non-interchange station nodes */}
-                  {line.stations
-                    .filter((st) => !st.station.interchangeLines && !st.station.isSecondaryInterchange)
-                    .map((st) => {
-                      const hubState = stationById[st.station.dispatchId];
-                      const isHub = Boolean(st.station.isHub);
-                      const sev: SeverityLevel =
-                        isHub && hubState
-                          ? hubState.feeder_bus.held_for_train
-                            ? "optimal"
-                            : hubState.surge_level
-                          : "optimal";
+                  {/* Station Rings colored by real TransitContext status */}
+                  {line.stations.map((st) => {
+                    const stState = stationById[st.id];
+                    const sev: SeverityLevel = stState
+                      ? stState.feeder_bus.held_for_train
+                        ? "optimal"
+                        : stState.surge_level
+                      : "optimal";
 
-                      const ringColor = isHub ? SEVERITY_META[sev].color : line.color;
-                      const isSelected =
-                        selectedMapNodeId === st.id ||
-                        (!selectedMapNodeId && isHub && st.station.dispatchId === activeStationId);
-                      const isHovered = hoveredId === st.id;
-                      const on = isSelected || isHovered;
-                      const isHighSurge = isHub && sev === "high";
+                    const ringColor =
+                      sev === "high"
+                        ? "#D93025"
+                        : sev === "moderate"
+                        ? "#E37400"
+                        : stState?.feeder_bus.held_for_train
+                        ? "#1E8E3E"
+                        : line.color;
 
-                      return (
-                        <g key={st.id} transform={`translate(${round(st.x)} ${round(st.y)})`}>
-                          {isHighSurge && !reduced && !dim && (
-                            <circle
-                              r={13 * ink}
-                              fill="#D93025"
-                              opacity={0.28}
-                              className="animate-ping"
-                              style={{ transformBox: "fill-box", transformOrigin: "center" }}
-                            />
-                          )}
+                    const isSelected = st.id === activeStationId;
+                    const isHovered = hoveredId === st.id;
+                    const on = isSelected || isHovered;
+                    const isHighSurge = sev === "high";
 
+                    return (
+                      <g key={st.id} transform={`translate(${round(st.x)} ${round(st.y)})`}>
+                        {isHighSurge && !reduced && !dim && (
                           <circle
-                            ref={(node) => {
-                              pulseRefs.current[st.id] = node;
-                            }}
-                            r={9 * ink}
-                            fill="none"
-                            stroke={ringColor}
-                            strokeWidth={3 * ink}
-                            opacity={0}
+                            r={13 * ink}
+                            fill="#D93025"
+                            opacity={0.28}
+                            className="animate-ping"
                             style={{ transformBox: "fill-box", transformOrigin: "center" }}
                           />
+                        )}
 
-                          <circle
-                            r={(on ? 11.5 : isHub ? 9.5 : 8.5) * ink}
-                            fill="#FFFFFF"
-                            stroke={ringColor}
-                            strokeWidth={(on ? 5 : isHub ? 3.5 : 2.5) * ink}
-                          />
-                        </g>
-                      );
-                    })}
+                        <circle
+                          ref={(node) => {
+                            pulseRefs.current[st.id] = node;
+                          }}
+                          r={9 * ink}
+                          fill="none"
+                          stroke={ringColor}
+                          strokeWidth={3 * ink}
+                          opacity={0}
+                          style={{ transformBox: "fill-box", transformOrigin: "center" }}
+                        />
+
+                        <circle
+                          r={(on ? 11.5 : 9.2) * ink}
+                          fill="#FFFFFF"
+                          stroke={ringColor}
+                          strokeWidth={(on ? 5 : sev !== "optimal" || st.terminus ? 3.5 : 2.6) * ink}
+                        />
+                      </g>
+                    );
+                  })}
 
                   {/* Sleek Rounded-Pill Train (40x15 with 3 window cutouts) */}
                   {line.stations.length > 0 && (
@@ -1289,99 +1191,33 @@ export const MetroMap: React.FC<MetroMapProps> = ({
                 </g>
               );
             })}
-
-            {/* Multi-Line Interchange Rings (Shivajinagar & Civil Court) rendered once on top */}
-            {interchangeGeos.map((st) => {
-              const linesAtStop = st.station.interchangeLines!;
-              const dim = focusedLineId !== null && !linesAtStop.includes(focusedLineId);
-              const isSelected =
-                selectedMapNodeId === st.id ||
-                (!selectedMapNodeId && st.station.dispatchId === activeStationId);
-              const isHovered = hoveredId === st.id;
-              const on = isSelected || isHovered;
-              const rOuter = (on ? 13 : 11) * ink;
-              const hubState = stationById[st.station.dispatchId];
-              const sev: SeverityLevel =
-                hubState?.feeder_bus.held_for_train ? "optimal" : hubState?.surge_level ?? "optimal";
-              const count = linesAtStop.length;
-
-              return (
-                <g
-                  key={`interchange-${st.id}`}
-                  transform={`translate(${round(st.x)} ${round(st.y)})`}
-                  className={reduced ? undefined : "transition-opacity duration-200"}
-                  style={{ opacity: dim ? 0.25 : 1 }}
-                >
-                  <circle
-                    ref={(node) => {
-                      pulseRefs.current[st.id] = node;
-                    }}
-                    r={rOuter}
-                    fill="none"
-                    stroke={METRO_LINES[linesAtStop[0]!].color}
-                    strokeWidth={3 * ink}
-                    opacity={0}
-                    style={{ transformBox: "fill-box", transformOrigin: "center" }}
-                  />
-                  {/* White backdrop */}
-                  <circle r={rOuter + 2 * ink} fill="#FFFFFF" />
-                  {/* Equal-arc multi-line interchange segments */}
-                  {linesAtStop.map((lid, idx) => {
-                    const a0 = -Math.PI / 2 + (idx * 2 * Math.PI) / count;
-                    const a1 = -Math.PI / 2 + ((idx + 1) * 2 * Math.PI) / count;
-                    const x0 = Math.cos(a0) * rOuter;
-                    const y0 = Math.sin(a0) * rOuter;
-                    const x1 = Math.cos(a1) * rOuter;
-                    const y1 = Math.sin(a1) * rOuter;
-                    return (
-                      <path
-                        key={lid}
-                        d={`M ${round(x0)} ${round(y0)} A ${round(rOuter)} ${round(rOuter)} 0 0 1 ${round(x1)} ${round(y1)}`}
-                        fill="none"
-                        stroke={METRO_LINES[lid].color}
-                        strokeWidth={(on ? 5 : 4) * ink}
-                        strokeLinecap="round"
-                      />
-                    );
-                  })}
-                  {/* Inner live status core */}
-                  <circle
-                    r={4.2 * ink}
-                    fill={st.station.isHub ? SEVERITY_META[sev].color : "#FFFFFF"}
-                    stroke="#FFFFFF"
-                    strokeWidth={1.2 * ink}
-                  />
-                </g>
-              );
-            })}
           </svg>
 
-          {/* HTML Overlay: Collision-Free Station Labels + Hit Targets (Single label for interchanges) */}
-          {geometry.lines.map((line) => (
-            <div key={line.index} className="pointer-events-none absolute inset-0">
-              {line.stations
-                .filter((st) => !st.station.isSecondaryInterchange)
-                .map((st) => {
+          {/* HTML Overlay: Collision-Free Station Labels + Hit Targets */}
+          {geometry.lines.map((line) => {
+            const dim = focusedLineId !== null && focusedLineId !== line.lineId;
+            const badgeNum = LINE_ORDER_META[line.index]?.badge ?? `${line.index + 1}`;
+            return (
+              <div
+                key={line.index}
+                className={`pointer-events-none absolute inset-0 ${
+                  reduced ? "" : "transition-opacity duration-200"
+                }`}
+                style={{ opacity: dim ? 0.25 : 1 }}
+              >
+                {line.stations.map((st) => {
                   const layout = labelLayout[st.id];
                   const spots = labelSpots(st, ink);
                   const spot = spots[layout && layout.spot >= 0 ? layout.spot : 0] ?? spots[0]!;
-                  const isHub = Boolean(st.station.isHub);
-                  const hubState = stationById[st.station.dispatchId];
-                  const sev: SeverityLevel =
-                    isHub && hubState
-                      ? hubState.feeder_bus.held_for_train
-                        ? "optimal"
-                        : hubState.surge_level
-                      : "optimal";
+                  const stState = stationById[st.id];
+                  const sev: SeverityLevel = stState
+                    ? stState.feeder_bus.held_for_train
+                      ? "optimal"
+                      : stState.surge_level
+                    : "optimal";
 
-                  const dim = st.station.interchangeLines
-                    ? focusedLineId !== null && !st.station.interchangeLines.includes(focusedLineId)
-                    : focusedLineId !== null && focusedLineId !== line.lineId;
-
-                  const isSelected =
-                    selectedMapNodeId === st.id ||
-                    (!selectedMapNodeId && isHub && st.station.dispatchId === activeStationId);
-                  const showSurgePill = isHub && hubState && (isSelected || sev === "high");
+                  const isSelected = st.id === activeStationId;
+                  const showSurgePill = Boolean(stState) && (isSelected || sev === "high");
                   const hidden = layout?.spot === -1 && !isSelected && hoveredId !== st.id;
                   const { ax, ay } = alignFor(spot.dx, spot.dy);
 
@@ -1405,13 +1241,11 @@ export const MetroMap: React.FC<MetroMapProps> = ({
                           top: `${((st.y + spot.dy * spot.offset) / view.h) * 100}%`,
                           transform: `translate(calc(${ax * 100}% + ${layout?.sx ?? 0}px), calc(${ay * 100}% + ${layout?.sy ?? 0}px))`,
                           fontSize: labelSize,
-                          opacity: dim ? 0.25 : 1,
-                          transition: reduced ? undefined : "opacity 200ms cubic-bezier(0.2, 0, 0, 1)",
                         }}
                       >
                         <span
                           className={`${
-                            st.terminus || isSelected || isHub || st.station.interchangeLines
+                            st.terminus || isSelected || sev === "high"
                               ? "font-semibold text-[#202124]"
                               : "font-medium text-[#5F6368]"
                           }`}
@@ -1421,13 +1255,13 @@ export const MetroMap: React.FC<MetroMapProps> = ({
                               className="mr-1 inline-flex size-[1.45em] items-center justify-center rounded-full border-2 bg-white align-[-0.3em] text-[0.85em] font-bold text-[#202124]"
                               style={{ borderColor: line.color }}
                             >
-                              {line.lineId === "pink" ? "3" : line.lineId === "purple" ? "1" : "2"}
+                              {badgeNum}
                             </span>
                           )}
                           {st.station.title}
                         </span>
 
-                        {showSurgePill && (
+                        {showSurgePill && stState && (
                           <span
                             className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white border text-[10px] font-semibold tabular-nums shadow-xs"
                             style={{
@@ -1439,7 +1273,7 @@ export const MetroMap: React.FC<MetroMapProps> = ({
                               className="w-1.5 h-1.5 rounded-full"
                               style={{ backgroundColor: SEVERITY_META[sev].color }}
                             />
-                            {hubState.baseline_exits} · {hubState.next_train_eta_min}m
+                            {stState.baseline_exits} · {stState.next_train_eta_min}m
                           </span>
                         )}
                       </span>
@@ -1467,32 +1301,22 @@ export const MetroMap: React.FC<MetroMapProps> = ({
                         onBlur={() => setHoveredId((prev) => (prev === st.id ? null : prev))}
                         onClick={(e) => {
                           e.stopPropagation();
-                          setSelectedMapNodeId(st.id);
-                          const targetLine: LineId =
-                            st.station.interchangeLines &&
-                            lineFilter !== "all" &&
-                            st.station.interchangeLines.includes(lineFilter)
-                              ? lineFilter
-                              : st.station.interchangeLines?.[0] ?? st.station.lineId;
-                          const targetDispatchId =
-                            st.id === "civil-court" && targetLine === "aqua"
-                              ? "pune-railway-station"
-                              : st.station.dispatchId;
-                          onSelectStation(targetDispatchId, targetLine);
+                          onSelectStation(st.id, line.lineId);
                         }}
                       />
                     </React.Fragment>
                   );
                 })}
-            </div>
-          ))}
+              </div>
+            );
+          })}
 
           {/* Material 3 Hover Tooltip Card */}
           {size.w > 0 && hoveredGeo && (
             <HoverTooltipCard
               station={hoveredGeo}
               line={geometry.lines[hoveredGeo.line]!}
-              hubState={stationById[hoveredGeo.station.dispatchId]}
+              hubState={stationById[hoveredGeo.id]}
               anchor={{ x: hoveredGeo.x * kx, y: hoveredGeo.y * ky }}
               ring={11.5 * ink * kx}
               center={{ x: size.w / 2, y: size.h / 2 }}
@@ -1575,7 +1399,6 @@ const HoverTooltipCard: React.FC<HoverTooltipCardProps> = ({
   const sev: SeverityLevel =
     hubState?.feeder_bus.held_for_train ? "optimal" : hubState?.surge_level ?? "optimal";
   const sevMeta = SEVERITY_META[sev];
-  const isInterchange = Boolean(station.station.interchangeLines);
 
   return (
     <div
@@ -1601,38 +1424,33 @@ const HoverTooltipCard: React.FC<HoverTooltipCardProps> = ({
             </span>
           </div>
 
-          <div className="flex flex-wrap gap-1">
-            {(station.station.interchangeLines ?? [line.lineId]).map((lid) => {
-              const m = METRO_LINES[lid];
-              return (
-                <span
-                  key={lid}
-                  className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-medium ${m.pillBg} ${m.pillText}`}
-                >
-                  {m.name}
-                </span>
-              );
-            })}
-            {isInterchange && (
-              <span className="px-2 py-0.5 rounded-full bg-[#F1F3F4] text-[10px] font-medium text-[#5F6368]">
-                Interchange
-              </span>
-            )}
-          </div>
+          <span
+            className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-medium ${lineMeta.pillBg} ${lineMeta.pillText}`}
+          >
+            {lineMeta.name}
+          </span>
 
           {hubState && (
-            <div className="pt-2 border-t border-[#E0E3E7] grid grid-cols-2 gap-2 text-[12px]">
-              <div>
-                <p className="text-[11px] text-[#5F6368]">Next Train</p>
-                <p className="font-semibold text-[#202124] tabular-nums">
-                  {hubState.next_train_eta_min} min
-                </p>
+            <div className="pt-2 border-t border-[#E0E3E7] space-y-1.5 text-[12px]">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <p className="text-[11px] text-[#5F6368]">Next Train</p>
+                  <p className="font-semibold text-[#202124] tabular-nums">
+                    {hubState.next_train_eta_min} min
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-[#5F6368]">Est. Exits</p>
+                  <p className="font-semibold text-[#202124] tabular-nums">
+                    {hubState.baseline_exits}
+                  </p>
+                </div>
               </div>
-              <div>
-                <p className="text-[11px] text-[#5F6368]">Est. Exits</p>
-                <p className="font-semibold text-[#202124] tabular-nums">
-                  {hubState.baseline_exits}
-                </p>
+              <div className="flex items-center justify-between text-[11px] text-[#5F6368] pt-1 border-t border-[#F1F3F4]">
+                <span className="truncate">{hubState.feeder_bus.route}</span>
+                <span className="font-medium text-[#202124] shrink-0">
+                  To {hubState.auto_pool.corridor}
+                </span>
               </div>
             </div>
           )}

@@ -201,6 +201,9 @@ def get_initial_recommendations() -> Dict[str, DispatchRecommendation]:
     hinjawadi.severity = "high"
     hinjawadi.status = "pending"
 
+    wakad = get_cached_analysis_fallback("wakad-chowk").recommendation
+    wakad.source = "live_schedule"
+
     swargate = DispatchRecommendation(
         id="rec-swargate-hold-2b",
         station_id="swargate",
@@ -226,6 +229,12 @@ def get_initial_recommendations() -> Dict[str, DispatchRecommendation]:
         ),
         created_at="2026-12-03T12:22:00Z",
     )
+
+    civil_court = get_cached_analysis_fallback("civil-court").recommendation
+    civil_court.source = "live_schedule"
+
+    pcmc = get_cached_analysis_fallback("pcmc").recommendation
+    pcmc.source = "live_schedule"
 
     ramwadi = DispatchRecommendation(
         id="rec-ramwadi-kharadi",
@@ -253,13 +262,20 @@ def get_initial_recommendations() -> Dict[str, DispatchRecommendation]:
         created_at="2026-12-03T12:18:00Z",
     )
 
-    wakad = get_cached_analysis_fallback("wakad-chowk").recommendation
-    wakad.source = "live_schedule"
+    pune_station = get_cached_analysis_fallback("pune-railway-station").recommendation
+    pune_station.source = "live_schedule"
+
+    nal_stop = get_cached_analysis_fallback("nal-stop").recommendation
+    nal_stop.source = "live_schedule"
 
     return {
         balewadi.id: balewadi,
         hinjawadi.id: hinjawadi,
-        swargate.id: swargate,
-        ramwadi.id: ramwadi,
         wakad.id: wakad,
+        swargate.id: swargate,
+        civil_court.id: civil_court,
+        pcmc.id: pcmc,
+        ramwadi.id: ramwadi,
+        pune_station.id: pune_station,
+        nal_stop.id: nal_stop,
     }

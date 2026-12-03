@@ -62,9 +62,12 @@ export const DispatcherView: React.FC = () => {
   };
 
   const handleSimulateSurge = async () => {
-    setActiveStationId("hinjawadi-phase-2");
-    await runFrameAnalysis("hinjawadi-phase-2", undefined, true);
+    await runFrameAnalysis(activeStationId, undefined, true);
   };
+
+  const hasSelectedStationCard = visibleRecommendations.some(
+    (r) => r.station_id === activeStationId
+  );
 
   return (
     <div className="flex flex-col lg:flex-row min-h-[calc(100vh-56px)] bg-[#F8F9FA]">
@@ -162,6 +165,26 @@ export const DispatcherView: React.FC = () => {
 
         {/* Scrollable Rail Body */}
         <div className="flex-1 overflow-y-auto rail-scroll p-5 space-y-5">
+          {/* Selected Station Live Summary (when selected station has no active surge card yet) */}
+          {!hasSelectedStationCard && (
+            <div className="bg-white rounded-xl border border-[#1A73E8]/50 ring-2 ring-[#1A73E8]/10 p-5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px] font-medium text-[#5F6368] truncate">
+                  {activeStation.name}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#E6F4EA] text-[#137333] text-[11px] font-medium shrink-0">
+                  On Schedule
+                </span>
+              </div>
+              <p className="text-[13px] text-[#5F6368] tabular-nums">
+                {activeStation.baseline_exits} riders exiting in {activeStation.next_train_eta_min} min · {activeStation.feeder_bus.route}
+              </p>
+              <p className="font-display text-[15px] font-semibold text-[#202124]">
+                Shared autos ready toward {activeStation.auto_pool.corridor}
+              </p>
+            </div>
+          )}
+
           {/* Unified Recommendation Cards */}
           <div className="space-y-4">
             <AnimatePresence initial={false}>
