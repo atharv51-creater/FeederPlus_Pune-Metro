@@ -12,7 +12,7 @@ import { MetroMap } from "../components/MetroMap";
 import { QrModal } from "../components/QrModal";
 import { useTransit } from "../context/TransitContext";
 import { METRO_LINES } from "../data/puneMetroData";
-import type { DispatchRecommendation, SeverityLevel } from "../types/transit";
+import type { DispatchRecommendation, LineId, SeverityLevel } from "../types/transit";
 
 const MATERIAL_EASE: [number, number, number, number] = [0.2, 0, 0, 1];
 
@@ -107,9 +107,9 @@ export const DispatcherView: React.FC = () => {
                 </h1>
                 {activeLineFilter !== "all" ? (
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${METRO_LINES[activeLineFilter].pillBg} ${METRO_LINES[activeLineFilter].pillText}`}
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${METRO_LINES[activeLineFilter as LineId].pillBg} ${METRO_LINES[activeLineFilter as LineId].pillText}`}
                   >
-                    {METRO_LINES[activeLineFilter].name}
+                    {METRO_LINES[activeLineFilter as LineId].name}
                   </span>
                 ) : (
                   <span className="px-2 py-0.5 rounded-full bg-[#F1F3F4] text-[11px] font-medium text-[#5F6368]">

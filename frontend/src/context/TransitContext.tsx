@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { SEEDED_RECOMMENDATIONS, SEEDED_STATIONS } from "../data/puneMetroData";
 import {
   analyzeFrameApi,
+  sendDriverCompleteApi as completeTripApi,
   fetchTransitState,
   sendDispatchActionApi,
   sendDriverAcceptApi,
@@ -12,6 +13,7 @@ import type {
   ActiveDriverDispatch,
   AnalyzeFrameResponse,
   DispatchRecommendation,
+  LineId,
   StationState,
   TransitSnapshot,
 } from "../types/transit";
@@ -24,6 +26,8 @@ interface TransitContextValue {
   activeStation: StationState;
   activeDriverStationId: string;
   activeDriverDispatch: ActiveDriverDispatch | null;
+  activeLineFilter: LineId | "all";
+  selectLineFilter: (lineId: LineId | "all") => void;
   latestAnalysis: AnalyzeFrameResponse | null;
   isAnalyzing: boolean;
   backendOnline: boolean;
@@ -37,6 +41,7 @@ interface TransitContextValue {
   acceptDriverPickup: (stationId: string, etaMinutes?: number, corridor?: string) => Promise<void>;
   signalRiderDestination: (stationId: string, destination: string) => Promise<void>;
   joinAutoPool: (stationId: string, destination?: string) => Promise<void>;
+  completeDriverTrip: (stationId: string) => Promise<void>;
 }
 
 const TransitContext = createContext<TransitContextValue | null>(null);
@@ -68,6 +73,7 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [activeStationId, setActiveStationId] = useState<string>("balewadi");
   const [activeDriverStationId, setActiveDriverStationId] = useState<string>("balewadi");
   const [activeDriverDispatch, setActiveDriverDispatch] = useState<ActiveDriverDispatch | null>(null);
+  const [activeLineFilter, setActiveLineFilter] = useState<LineId | "all">("all");
   const [latestAnalysis, setLatestAnalysis] = useState<AnalyzeFrameResponse | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [backendOnline, setBackendOnline] = useState(true);
@@ -306,6 +312,21 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [stations, recommendations, activeDriverStationId, activeDriverDispatch, applySnapshot]
   );
 
+  const completeDriverTrip = useCallback(
+    async (stationId: string) => {
+      const res = await completeTripApi(stationId);
+      setBackendOnline(res.backendOnline);
+      if (res.state) {
+        applySnapshot(res.state);
+      }
+    },
+    [applySnapshot]
+  );
+
+  const selectLineFilter = useCallback((lineId: LineId | "all") => {
+    setActiveLineFilter(lineId);
+  }, []);
+
   const value: TransitContextValue = {
     stations,
     recommendations,
@@ -314,6 +335,8 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
     activeStation,
     activeDriverStationId,
     activeDriverDispatch,
+    activeLineFilter,
+    selectLineFilter,
     latestAnalysis,
     isAnalyzing,
     backendOnline,
@@ -323,6 +346,7 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
     acceptDriverPickup,
     signalRiderDestination,
     joinAutoPool,
+    completeDriverTrip,
   };
 
   return <TransitContext.Provider value={value}>{children}</TransitContext.Provider>;

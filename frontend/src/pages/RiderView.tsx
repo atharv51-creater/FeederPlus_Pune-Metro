@@ -59,10 +59,10 @@ export const RiderView: React.FC = () => {
   const handleTogglePool = async () => {
     if (joinedPool) {
       setJoinedPool(false);
-      await joinAutoPool(resolvedStation.id, selectedDest, true);
+      await joinAutoPool(resolvedStation.id, selectedDest);
     } else {
       setJoinedPool(true);
-      await joinAutoPool(resolvedStation.id, selectedDest, false);
+      await joinAutoPool(resolvedStation.id, selectedDest);
     }
   };
 
