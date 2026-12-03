@@ -1,9 +1,14 @@
-const CACHE_NAME = "feederpulse-v1";
-const APP_SHELL = ["/", "/dispatcher", "/driver", "/rider", "/manifest.webmanifest", "/icon.svg"];
+const CACHE_NAME = "feederpulse-assets-v1";
+const ASSETS = [
+  "/assets/index-LJg9Gaov.js",
+  "/assets/index-C1epDii2.css",
+  "/icon.svg",
+  "/manifest.webmanifest",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).catch(() => undefined)
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).catch(() => undefined)
   );
   self.skipWaiting();
 });
@@ -18,16 +23,20 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET" || event.request.url.includes("/api/")) {
-    return;
-  }
+  const url = new URL(event.request.url);
+  if (event.request.method !== "GET") return;
+  if (url.origin !== location.origin) return;
+  if (url.pathname.startsWith("/api/")) return;
+  if (url.pathname === "/sw.js") return;
+
   event.respondWith(
-    fetch(event.request)
-      .then((res) => {
+    caches.match(event.request).then((cached) => {
+      if (cached) return cached;
+      return fetch(event.request).then((res) => {
         const copy = res.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => undefined);
         return res;
-      })
-      .catch(() => caches.match(event.request))
+      }).catch(() => cached);
+    })
   );
 });

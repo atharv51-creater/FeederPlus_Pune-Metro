@@ -1,12 +1,10 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { SEEDED_RECOMMENDATIONS, SEEDED_STATIONS } from "../data/puneMetroData";
 import {
   analyzeFrameApi,
   fetchTransitState,
-  resetDemoStateApi,
   sendDispatchActionApi,
   sendDriverAcceptApi,
-  sendDriverCompleteApi,
   sendRiderDestinationApi,
   sendRiderJoinPoolApi,
 } from "../services/api";
@@ -14,24 +12,15 @@ import type {
   ActiveDriverDispatch,
   AnalyzeFrameResponse,
   DispatchRecommendation,
-  LineId,
   StationState,
   TransitSnapshot,
 } from "../types/transit";
-
-const PRIMARY_STATION_BY_LINE: Record<LineId, string> = {
-  pink: "balewadi",
-  purple: "swargate",
-  aqua: "ramwadi",
-};
 
 interface TransitContextValue {
   stations: StationState[];
   recommendations: DispatchRecommendation[];
   activeStationId: string;
   setActiveStationId: (stationId: string) => void;
-  activeLineFilter: LineId | "all";
-  selectLineFilter: (filter: LineId | "all") => void;
   activeStation: StationState;
   activeDriverStationId: string;
   activeDriverDispatch: ActiveDriverDispatch | null;
@@ -46,14 +35,11 @@ interface TransitContextValue {
     decision: "accept" | "dismiss"
   ) => Promise<void>;
   acceptDriverPickup: (stationId: string, etaMinutes?: number, corridor?: string) => Promise<void>;
-  completeDriverTrip: (stationId: string) => Promise<void>;
   signalRiderDestination: (stationId: string, destination: string) => Promise<void>;
-  joinAutoPool: (stationId: string, destination?: string, leave?: boolean) => Promise<void>;
-  resetDemoState: () => Promise<void>;
+  joinAutoPool: (stationId: string, destination?: string) => Promise<void>;
 }
 
 const TransitContext = createContext<TransitContextValue | null>(null);
-const CHANNEL_NAME = "feederpulse-sync-v1";
 
 function normalizeSplits(splits: Record<string, number>, chosen: string): Record<string, number> {
   const next = { ...splits };
@@ -80,7 +66,6 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
     structuredClone(SEEDED_RECOMMENDATIONS)
   );
   const [activeStationId, setActiveStationId] = useState<string>("balewadi");
-  const [activeLineFilter, setActiveLineFilter] = useState<LineId | "all">("pink");
   const [activeDriverStationId, setActiveDriverStationId] = useState<string>("balewadi");
   const [activeDriverDispatch, setActiveDriverDispatch] = useState<ActiveDriverDispatch | null>(null);
   const [latestAnalysis, setLatestAnalysis] = useState<AnalyzeFrameResponse | null>(null);
@@ -88,43 +73,13 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [backendOnline, setBackendOnline] = useState(true);
   const [lastSyncAt, setLastSyncAt] = useState<string>(() => new Date().toISOString());
 
-  const channelRef = useRef<BroadcastChannel | null>(null);
-  const lastBackendSyncRef = useRef<string | null>(null);
-
   const applySnapshot = useCallback((snap: TransitSnapshot) => {
     setStations(snap.stations);
     setRecommendations(snap.recommendations);
-    if (lastBackendSyncRef.current !== null && lastBackendSyncRef.current !== snap.last_sync_at) {
-      setActiveDriverStationId(snap.active_driver_station_id);
-    }
-    lastBackendSyncRef.current = snap.last_sync_at;
+    setActiveDriverStationId(snap.active_driver_station_id);
     setActiveDriverDispatch(snap.active_driver_dispatch);
     setLastSyncAt(snap.last_sync_at);
   }, []);
-
-  const broadcastSnapshot = useCallback((snap: TransitSnapshot) => {
-    try {
-      channelRef.current?.postMessage({ type: "SNAPSHOT", payload: snap });
-    } catch {
-      // Ignore BroadcastChannel errors in restricted browsers
-    }
-  }, []);
-
-  useEffect(() => {
-    if (typeof BroadcastChannel !== "undefined") {
-      const channel = new BroadcastChannel(CHANNEL_NAME);
-      channelRef.current = channel;
-      channel.onmessage = (event) => {
-        if (event.data?.type === "SNAPSHOT" && event.data?.payload) {
-          applySnapshot(event.data.payload as TransitSnapshot);
-        }
-      };
-      return () => {
-        channel.close();
-        channelRef.current = null;
-      };
-    }
-  }, [applySnapshot]);
 
   useEffect(() => {
     let mounted = true;
@@ -137,36 +92,16 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
     };
     sync();
-    const timer = window.setInterval(sync, 2000);
+    const timer = window.setInterval(sync, 10000);
     return () => {
       mounted = false;
       window.clearInterval(timer);
     };
   }, [applySnapshot]);
 
-  const selectStationSynced = useCallback((stationId: string) => {
-    setActiveStationId(stationId);
-    setActiveDriverStationId(stationId);
-  }, []);
-
   const activeStation = useMemo(() => {
     return stations.find((s) => s.id === activeStationId) ?? stations[0];
   }, [stations, activeStationId]);
-
-  const selectLineFilter = useCallback(
-    (filter: LineId | "all") => {
-      setActiveLineFilter(filter);
-      if (filter !== "all") {
-        const current = stations.find((s) => s.id === activeStationId);
-        if (!current || current.line_id !== filter) {
-          const nextStationId = PRIMARY_STATION_BY_LINE[filter];
-          setActiveStationId(nextStationId);
-          setActiveDriverStationId(nextStationId);
-        }
-      }
-    },
-    [stations, activeStationId]
-  );
 
   const runFrameAnalysis = useCallback(
     async (stationId: string, file?: File, simulate = false) => {
@@ -182,9 +117,6 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setLatestAnalysis(result);
         setActiveStationId(stationId);
         setActiveDriverStationId(stationId);
-        if (activeLineFilter !== "all" && target.line_id !== activeLineFilter) {
-          setActiveLineFilter(target.line_id);
-        }
 
         const nextStations = stations.map((s) =>
           s.id === stationId
@@ -208,20 +140,12 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setRecommendations(nextRecs);
         setLastSyncAt(now);
 
-        broadcastSnapshot({
-          stations: nextStations,
-          recommendations: nextRecs,
-          active_driver_station_id: stationId,
-          active_driver_dispatch: activeDriverDispatch,
-          last_sync_at: now,
-        });
-
         return result;
       } finally {
         setIsAnalyzing(false);
       }
     },
-    [stations, recommendations, activeDriverDispatch, activeLineFilter, broadcastSnapshot]
+    [stations, recommendations]
   );
 
   const handleDispatchDecision = useCallback(
@@ -230,7 +154,6 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const targetStation = stations.find((s) => s.id === stationId);
       const now = new Date().toISOString();
 
-      // Optimistic local state update for zero-latency demo responsiveness
       const nextRecs = recommendations.map((r) =>
         r.id === recommendationId
           ? { ...r, status: decision === "accept" ? ("accepted" as const) : ("dismissed" as const) }
@@ -273,29 +196,13 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setActiveDriverDispatch(nextDriverDispatch);
       setLastSyncAt(now);
 
-      broadcastSnapshot({
-        stations: nextStations,
-        recommendations: nextRecs,
-        active_driver_station_id: nextDriverStationId,
-        active_driver_dispatch: nextDriverDispatch,
-        last_sync_at: now,
-      });
-
       const res = await sendDispatchActionApi(stationId, recommendationId, decision);
       setBackendOnline(res.backendOnline);
       if (res.state) {
         applySnapshot(res.state);
-        broadcastSnapshot(res.state);
       }
     },
-    [
-      recommendations,
-      stations,
-      activeDriverDispatch,
-      activeDriverStationId,
-      applySnapshot,
-      broadcastSnapshot,
-    ]
+    [recommendations, stations, activeDriverDispatch, activeDriverStationId, applySnapshot]
   );
 
   const acceptDriverPickup = useCallback(
@@ -333,22 +240,13 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setActiveDriverDispatch(nextDispatch);
       setLastSyncAt(now);
 
-      broadcastSnapshot({
-        stations: nextStations,
-        recommendations,
-        active_driver_station_id: stationId,
-        active_driver_dispatch: nextDispatch,
-        last_sync_at: now,
-      });
-
       const res = await sendDriverAcceptApi(stationId, etaMinutes, nextCorridor);
       setBackendOnline(res.backendOnline);
       if (res.state) {
         applySnapshot(res.state);
-        broadcastSnapshot(res.state);
       }
     },
-    [stations, recommendations, applySnapshot, broadcastSnapshot]
+    [stations, recommendations, applySnapshot]
   );
 
   const signalRiderDestination = useCallback(
@@ -369,39 +267,24 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setStations(nextStations);
       setLastSyncAt(now);
 
-      broadcastSnapshot({
-        stations: nextStations,
-        recommendations,
-        active_driver_station_id: activeDriverStationId,
-        active_driver_dispatch: activeDriverDispatch,
-        last_sync_at: now,
-      });
-
       const res = await sendRiderDestinationApi(stationId, destination);
       setBackendOnline(res.backendOnline);
       if (res.state) {
         applySnapshot(res.state);
-        broadcastSnapshot(res.state);
       }
     },
-    [
-      stations,
-      recommendations,
-      activeDriverStationId,
-      activeDriverDispatch,
-      applySnapshot,
-      broadcastSnapshot,
-    ]
+    [stations, recommendations, activeDriverStationId, activeDriverDispatch, applySnapshot]
   );
 
   const joinAutoPool = useCallback(
-    async (stationId: string, destination?: string, leave = false) => {
+    async (stationId: string, destination?: string) => {
       const now = new Date().toISOString();
       const nextStations = stations.map((s) => {
         if (s.id !== stationId) return s;
-        const filled = leave
-          ? Math.max(0, s.auto_pool.seats_filled - 1)
-          : Math.min(s.auto_pool.seats_total, s.auto_pool.seats_filled + 1);
+        const filled =
+          s.auto_pool.seats_filled < s.auto_pool.seats_total
+            ? s.auto_pool.seats_filled + 1
+            : 1;
         return {
           ...s,
           auto_pool: {
@@ -414,104 +297,20 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setStations(nextStations);
       setLastSyncAt(now);
 
-      broadcastSnapshot({
-        stations: nextStations,
-        recommendations,
-        active_driver_station_id: activeDriverStationId,
-        active_driver_dispatch: activeDriverDispatch,
-        last_sync_at: now,
-      });
-
-      const res = await sendRiderJoinPoolApi(stationId, destination, leave);
+      const res = await sendRiderJoinPoolApi(stationId, destination);
       setBackendOnline(res.backendOnline);
       if (res.state) {
         applySnapshot(res.state);
-        broadcastSnapshot(res.state);
       }
     },
-    [
-      stations,
-      recommendations,
-      activeDriverStationId,
-      activeDriverDispatch,
-      applySnapshot,
-      broadcastSnapshot,
-    ]
+    [stations, recommendations, activeDriverStationId, activeDriverDispatch, applySnapshot]
   );
-
-  const completeDriverTrip = useCallback(
-    async (stationId: string) => {
-      const now = new Date().toISOString();
-      const nextStations = stations.map((s) =>
-        s.id === stationId
-          ? {
-              ...s,
-              auto_pool: {
-                ...s.auto_pool,
-                incoming_drivers: Math.max(1, s.auto_pool.incoming_drivers - 1),
-              },
-            }
-          : s
-      );
-      setStations(nextStations);
-      setActiveDriverDispatch(null);
-      setLastSyncAt(now);
-
-      broadcastSnapshot({
-        stations: nextStations,
-        recommendations,
-        active_driver_station_id: stationId,
-        active_driver_dispatch: null,
-        last_sync_at: now,
-      });
-
-      const res = await sendDriverCompleteApi(stationId);
-      setBackendOnline(res.backendOnline);
-      if (res.state) {
-        applySnapshot(res.state);
-        broadcastSnapshot(res.state);
-      }
-    },
-    [stations, recommendations, applySnapshot, broadcastSnapshot]
-  );
-
-  const resetDemoState = useCallback(async () => {
-    const defaultStations = structuredClone(SEEDED_STATIONS);
-    const defaultRecs = structuredClone(SEEDED_RECOMMENDATIONS);
-    const now = new Date().toISOString();
-
-    setStations(defaultStations);
-    setRecommendations(defaultRecs);
-    setActiveLineFilter("pink");
-    setActiveStationId("balewadi");
-    setActiveDriverStationId("balewadi");
-    setActiveDriverDispatch(null);
-    setLatestAnalysis(null);
-    setLastSyncAt(now);
-
-    broadcastSnapshot({
-      stations: defaultStations,
-      recommendations: defaultRecs,
-      active_driver_station_id: "balewadi",
-      active_driver_dispatch: null,
-      last_sync_at: now,
-    });
-
-    const res = await resetDemoStateApi();
-    setBackendOnline(res.backendOnline);
-    if (res.state) {
-      applySnapshot(res.state);
-      broadcastSnapshot(res.state);
-    }
-  }, [applySnapshot, broadcastSnapshot]);
 
   const value: TransitContextValue = {
     stations,
     recommendations,
     activeStationId,
-    setActiveStationId: selectStationSynced,
-    activeLineFilter,
-    selectLineFilter,
+    setActiveStationId,
     activeStation,
     activeDriverStationId,
     activeDriverDispatch,
@@ -522,10 +321,8 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
     runFrameAnalysis,
     handleDispatchDecision,
     acceptDriverPickup,
-    completeDriverTrip,
     signalRiderDestination,
     joinAutoPool,
-    resetDemoState,
   };
 
   return <TransitContext.Provider value={value}>{children}</TransitContext.Provider>;

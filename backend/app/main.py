@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import logging
 import os
@@ -16,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from app.agents.comms import generate_driver_alerts, synthesize_driver_tts
 from app.agents.forecast import build_surge_forecast
 from app.agents.perception import analyze_platform_frame
-from app.config import get_gemini_settings
+from app.config import get_app_settings, get_gemini_settings
 from app.data.pune_metro import STATIONS
 from app.models import (
     AnalyzeFrameResponse,
@@ -30,13 +31,47 @@ from app.models import (
     TtsRequest,
 )
 from app.services.fallback import get_cached_analysis_fallback, get_initial_recommendations
+from app.services.kafka_service import kafka_service
+from app.services.mongodb_store import mongo_store
+from app.services.redis_cache import redis_cache
 
 logger = logging.getLogger("uvicorn.error")
+
+settings = get_app_settings()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Seed MongoDB with stations on startup, start Kafka consumer; clean up on shutdown."""
+    try:
+        existing = mongo_store.get_all_stations()
+        if not existing:
+            for sid, station in STATIONS.items():
+                mongo_store.upsert_station(sid, copy.deepcopy(station))
+            logger.info("[FeederPulse] Seeded %d stations into MongoDB", len(STATIONS))
+        else:
+            logger.info("[FeederPulse] Loaded %d existing stations from MongoDB", len(existing))
+    except Exception as exc:
+        logger.warning("[FeederPulse] Station seeding skipped: %s", exc)
+
+    try:
+        kafka_service.start_consumer()
+    except Exception as exc:
+        logger.warning("[FeederPulse] Kafka consumer start skipped: %s", exc)
+
+    yield
+
+    try:
+        kafka_service.stop()
+    except Exception:
+        pass
+
 
 app = FastAPI(
     title="FeederPulse API",
     description="Train-synced last-mile dispatch backend for Pune Metro",
-    version="1.1.0",
+    version="1.2.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -87,24 +122,153 @@ class _TransitState:
 state = _TransitState()
 
 
+def _persist_station(station_id: str, station: Dict[str, Any]) -> None:
+    """Write station to MongoDB and Redis cache; publish surge event."""
+    try:
+        mongo_store.upsert_station(station_id, station)
+    except Exception as exc:
+        logger.warning("[FeederPulse] mongo upsert_station failed: %s", exc)
+    try:
+        redis_cache.set_station(station_id, station)
+        redis_cache.set_stations_all({"stations": list(state.stations.values())})
+    except Exception as exc:
+        logger.warning("[FeederPulse] redis cache station failed: %s", exc)
+    try:
+        kafka_service.publish_surge(
+            station_id,
+            {
+                "station_id": station_id,
+                "surge_level": station.get("surge_level"),
+                "baseline_exits": station.get("baseline_exits"),
+                "ts": state.last_sync_at,
+            },
+        )
+    except Exception as exc:
+        logger.warning("[FeederPulse] kafka publish_surge failed: %s", exc)
+
+
+def _persist_recommendation(rec: DispatchRecommendation) -> None:
+    """Write recommendation to MongoDB and Redis cache; publish Kafka event."""
+    try:
+        mongo_store.insert_recommendation(rec.model_dump())
+    except Exception as exc:
+        logger.warning("[FeederPulse] mongo insert_recommendation failed: %s", exc)
+    try:
+        redis_cache.set_recommendation(rec.id, rec.model_dump())
+    except Exception as exc:
+        logger.warning("[FeederPulse] redis cache recommendation failed: %s", exc)
+    try:
+        kafka_service.publish_dispatch_recommendation(
+            rec.id,
+            {
+                "id": rec.id,
+                "station_id": rec.station_id,
+                "station_name": rec.station_name,
+                "severity": rec.severity,
+                "action_type": rec.action_type,
+                "status": rec.status,
+                "estimated_exits": rec.estimated_exits,
+                "ts": rec.created_at,
+            },
+        )
+    except Exception as exc:
+        logger.warning("[FeederPulse] kafka publish_dispatch_recommendation failed: %s", exc)
+
+
+def _persist_dispatch_action(rec_id: str, decision: str, station_id: str) -> None:
+    """Update recommendation status in MongoDB; publish Kafka action event."""
+    try:
+        mongo_store.update_recommendation_status(rec_id, decision)
+    except Exception as exc:
+        logger.warning("[FeederPulse] mongo update_recommendation_status failed: %s", exc)
+    try:
+        kafka_service.publish_dispatch_action(
+            rec_id,
+            {
+                "recommendation_id": rec_id,
+                "station_id": station_id,
+                "decision": decision,
+                "ts": state.last_sync_at,
+            },
+        )
+    except Exception as exc:
+        logger.warning("[FeederPulse] kafka publish_dispatch_action failed: %s", exc)
+
+
+def _persist_driver_accept(station_id: str, dispatch: Dict[str, Any]) -> None:
+    """Persist driver accept to MongoDB driver_status; cache active dispatch in Redis; publish Kafka."""
+    try:
+        mongo_store.upsert_driver_status(station_id, dispatch)
+    except Exception as exc:
+        logger.warning("[FeederPulse] mongo upsert_driver_status failed: %s", exc)
+    try:
+        redis_cache.set_active_dispatch(dispatch)
+    except Exception as exc:
+        logger.warning("[FeederPulse] redis cache active_dispatch failed: %s", exc)
+    try:
+        kafka_service.publish_driver_accept(station_id, dispatch)
+    except Exception as exc:
+        logger.warning("[FeederPulse] kafka publish_driver_accept failed: %s", exc)
+
+
+def _persist_rider_signal(station_id: str, destination: str, signal_type: str) -> None:
+    """Persist rider destination signal to MongoDB; publish Kafka event."""
+    try:
+        mongo_store.insert_rider_signal(
+            {
+                "station_id": station_id,
+                "destination": destination,
+                "signal_type": signal_type,
+            }
+        )
+    except Exception as exc:
+        logger.warning("[FeederPulse] mongo insert_rider_signal failed: %s", exc)
+    try:
+        if signal_type == "destination":
+            kafka_service.publish_rider_destination(
+                station_id,
+                {"station_id": station_id, "destination": destination, "ts": state.last_sync_at},
+            )
+        else:
+            kafka_service.publish_rider_join_pool(
+                station_id,
+                {"station_id": station_id, "destination": destination, "ts": state.last_sync_at},
+            )
+    except Exception as exc:
+        logger.warning("[FeederPulse] kafka publish_rider_signal failed: %s", exc)
+
+
 @app.get("/api/health")
 def health() -> Dict[str, Any]:
-    settings = get_gemini_settings()
+    gemini_settings = get_gemini_settings()
     return {
         "status": "ok",
         "service": "feederpulse-api",
-        "gemini_configured": bool(settings.api_key),
+        "gemini_configured": bool(gemini_settings.api_key),
+        "kafka": kafka_service.available,
+        "redis": redis_cache.available,
+        "mongodb": mongo_store.available,
         "models": {
-            "vision": settings.vision_model,
-            "reasoning": settings.reasoning_model,
-            "tts": settings.tts_model,
+            "vision": gemini_settings.vision_model,
+            "reasoning": gemini_settings.reasoning_model,
+            "tts": gemini_settings.tts_model,
         },
     }
 
 
 @app.get("/api/state")
 def get_state() -> Dict[str, Any]:
-    return state.snapshot()
+    # Fast path: Redis cache for subscriber screens
+    cached = redis_cache.get_stations_all()
+    if cached is not None:
+        return cached
+
+    snap = state.snapshot()
+    try:
+        redis_cache.set_stations_all(snap)
+    except Exception:
+        pass
+    return snap
 
 
 @app.post("/api/analyze-frame", response_model=AnalyzeFrameResponse)
@@ -118,7 +282,7 @@ async def analyze_frame(
         raise HTTPException(status_code=404, detail=f"Unknown station_id: {station_id}")
 
     station = state.stations[station_id]
-    settings = get_gemini_settings()
+    gemini_settings = get_gemini_settings()
 
     if simulate or image is None:
         reason = "simulate=true" if simulate else "no_image_uploaded"
@@ -132,6 +296,8 @@ async def analyze_frame(
         station["baseline_exits"] = result.forecast.predicted_exiting_passengers
         state.active_driver_station_id = station_id
         state.touch()
+        _persist_station(station_id, station)
+        _persist_recommendation(rec)
         result.is_fallback = True
         result.used_fallback = True
         return result
@@ -147,7 +313,7 @@ async def analyze_frame(
     )
 
     if perception is None:
-        reason = "missing_api_key" if not settings.api_key else "gemini_vision_error"
+        reason = "missing_api_key" if not gemini_settings.api_key else "gemini_vision_error"
         logger.warning("[FeederPulse] /api/analyze-frame -> FALLBACK (station=%s, reason=%s)", station_id, reason)
         fallback = get_cached_analysis_fallback(station_id, scenario=scenario)
         rec = fallback.recommendation
@@ -158,6 +324,8 @@ async def analyze_frame(
         station["baseline_exits"] = fallback.forecast.predicted_exiting_passengers
         state.active_driver_station_id = station_id
         state.touch()
+        _persist_station(station_id, station)
+        _persist_recommendation(rec)
         return AnalyzeFrameResponse(
             station_id=station_id,
             perception=fallback.perception,
@@ -207,11 +375,38 @@ async def analyze_frame(
     state.active_driver_station_id = station_id
     state.touch()
 
+    # Persist + cache + stream
+    _persist_station(station_id, station)
+    _persist_recommendation(rec)
+    try:
+        kafka_service.publish_camera_frame(
+            station_id,
+            {
+                "station_id": station_id,
+                "station_name": station["name"],
+                "perception": perception.model_dump(),
+                "forecast": forecast.model_dump(),
+                "ts": rec.created_at,
+            },
+        )
+        kafka_service.publish_perception(
+            station_id,
+            {
+                "station_id": station_id,
+                "estimated_exit_count": perception.estimated_exit_count,
+                "density_level": perception.density_level,
+                "context_tags": perception.context_tags,
+                "ts": rec.created_at,
+            },
+        )
+    except Exception as exc:
+        logger.warning("[FeederPulse] kafka publish camera/perception failed: %s", exc)
+
     logger.info(
         "[FeederPulse] /api/analyze-frame -> LIVE GEMINI (station=%s, vision=%s, reasoning=%s, exits=%s)",
         station_id,
-        settings.vision_model,
-        settings.reasoning_model,
+        gemini_settings.vision_model,
+        gemini_settings.reasoning_model,
         forecast.predicted_exiting_passengers,
     )
 
@@ -222,7 +417,7 @@ async def analyze_frame(
         recommendation=rec,
         is_fallback=False,
         used_fallback=False,
-        model_used=settings.vision_model,
+        model_used=gemini_settings.vision_model,
     )
 
 
@@ -282,6 +477,9 @@ def dispatch_action(station_id: str, payload: DispatchActionRequest) -> Dict[str
         rec.status = "dismissed"
 
     state.touch()
+    _persist_station(station_id, station)
+    _persist_dispatch_action(rec.id, payload.decision, station_id)
+
     return {
         "recommendation": rec.model_dump(),
         "station": station,
@@ -300,7 +498,7 @@ def driver_accept(payload: DriverAcceptRequest) -> Dict[str, Any]:
         station["auto_pool"]["corridor"] = payload.corridor
 
     state.active_driver_station_id = payload.station_id
-    state.active_driver_dispatch = {
+    dispatch = {
         "station_id": payload.station_id,
         "station_name": station["name"],
         "corridor": station["auto_pool"]["corridor"],
@@ -310,7 +508,12 @@ def driver_accept(payload: DriverAcceptRequest) -> Dict[str, Any]:
         "accepted_drivers": station["auto_pool"]["incoming_drivers"],
         "accepted_at": datetime.now(timezone.utc).isoformat(),
     }
+    state.active_driver_dispatch = dispatch
     state.touch()
+
+    _persist_station(payload.station_id, station)
+    _persist_driver_accept(payload.station_id, dispatch)
+
     return {
         "station": station,
         "active_driver_dispatch": state.active_driver_dispatch,
@@ -367,6 +570,10 @@ def rider_destination(payload: RiderDestinationRequest) -> Dict[str, Any]:
     station["destination_splits"] = normalized
     station["auto_pool"]["corridor"] = payload.destination
     state.touch()
+
+    _persist_station(payload.station_id, station)
+    _persist_rider_signal(payload.station_id, payload.destination, "destination")
+
     return {
         "station": station,
         "state": state.snapshot(),
@@ -389,10 +596,71 @@ def rider_join_pool(payload: RiderJoinPoolRequest) -> Dict[str, Any]:
         pool["seats_filled"] += 1
 
     state.touch()
+
+    _persist_station(payload.station_id, station)
+    _persist_rider_signal(payload.station_id, payload.destination or pool["corridor"], "join_pool")
+
     return {
         "station": station,
         "state": state.snapshot(),
     }
+
+
+@app.post("/api/trips/complete")
+def complete_trip(
+    station_id: str = Form(...),
+    destination: str = Form(...),
+    wait_minutes: int = Form(0),
+    fare_inr: int = Form(0),
+    mode: str = Form("shared_auto"),
+) -> Dict[str, Any]:
+    """Feedback-loop endpoint: record a completed trip to sharpen forecasts."""
+    if station_id not in state.stations:
+        raise HTTPException(status_code=404, detail=f"Unknown station_id: {station_id}")
+
+    trip = mongo_store.insert_trip(
+        {
+            "station_id": station_id,
+            "destination": destination,
+            "wait_minutes": wait_minutes,
+            "fare_inr": fare_inr,
+            "mode": mode,
+        }
+    )
+    try:
+        redis_cache.set_station(station_id, state.stations[station_id])
+    except Exception:
+        pass
+    try:
+        kafka_service.publish(
+            "feederpulse.trip.complete",
+            station_id,
+            {
+                "station_id": station_id,
+                "destination": destination,
+                "wait_minutes": wait_minutes,
+                "fare_inr": fare_inr,
+                "mode": mode,
+                "trip_id": trip,
+                "ts": state.last_sync_at,
+            },
+        )
+    except Exception as exc:
+        logger.warning("[FeederPulse] kafka publish trip.complete failed: %s", exc)
+
+    return {
+        "trip_id": trip,
+        "station_id": station_id,
+        "destination": destination,
+        "recorded": True,
+    }
+
+
+@app.get("/api/events")
+def recent_events(limit: int = 200) -> Dict[str, Any]:
+    """Planner-facing event log from MongoDB."""
+    events = mongo_store.get_recent_events(limit=limit)
+    return {"events": events, "count": len(events)}
 
 
 # ---------------------------------------------------------------------------
